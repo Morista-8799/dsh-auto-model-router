@@ -96,7 +96,7 @@ routes:                            # 显式覆盖（可选），大部分情况�
 - **推理参数**：只自动选择 `reasoningEffort`（目标模型支持时）；`temperature`/`maxTokens`/`stop` 不设置（DSH 无受支持的每轮覆盖 API）。
 - **路由失败**：分类全部失败 → 按 `onClassifyFailure`（默认 `error`，严格模式直接报错，避免"分类坏了却静默用 flash 跑复杂任务"）；目标模型无效 → 报错。
 - **分类器模型**：优先用所选通道内实际存在的 flash 模型（如 tencent-cloud 的 `deepseek-flash`=1214 别名），避免硬编码 id 在该通道不存在（UNKNOWN_MODEL）。`maxOutputTokens` 默认 256，给"保留式思考"留空间——太小会导致 JSON 被思考吃掉、解析失败。分类失败的具体原因记在诊断日志（`classify-error`/`classify-unparseable`）。
-- **幽灵模型（provider 列出但已下线）**：某些 key 的"获取全部模型"会带出已下架/无权限的模型名（如小米曾返回 MiMo-V2.5 系）。调用这类模型失败（`MODEL_UNSUPPORTED`/`UNKNOWN_MODEL`/404/400 model not found）时，插件把它加入本会话黑名单，自动换其他候选模型重试（最多 `maxModelRetries` 次）；限流/鉴权/服务端错误不换模型（换了也没用）。黑名单重启后清空，以便 provider 修复列表后能重新探测。
+- **幽灵模型（provider 列出但已下线）**：某些 key 的"获取全部模型"会带出已下架/无权限的模型名（如小米曾返回 MiMo-V2.5 系）。调用这类模型失败（`MODEL_UNSUPPORTED`/`UNKNOWN_MODEL`/404/400 model not found）时，插件把它加入本会话黑名单，自动换其他候选模型重试（最多 `maxModelRetries` 次）。**自建中转站也有专门的容错**：`503 code_plan.upstream_unavailable` / `upstream_unavailable` / "暂无可用渠道" 这类"该模型上游不可用"的错误会触发同样的重试；限流/鉴权/其它服务端错误不换模型（换了也没用）。仅收到 usage 这类元数据不算"已开始输出正文"，只要还没有模型正文，就仍可切换候选，失败候选的元数据与错误终态不会混进成功候选的输出。黑名单重启后清空，以便 provider 修复列表后能重新探测，辅助请求也会跳过已拉黑模型。
 - **goal 续跑**：对 Auto 会话同样适用——每条请求都重新分类，不会因 goal 而冻结模型。
 - **承接上文的短指令**（`retry`/`继续`/`改一下`）：分类器输入会附带最近几条用户消息的简短摘要；若判定为"低清晰度、短、非高难度"，直接**沿用上一轮的真实模型**（语义正确且保护缓存），并在诊断日志记 `follow-up`。这避免把"重试刚才的复杂任务"误判成简单任务而降级到 flash。
 
@@ -170,4 +170,4 @@ $DSH_HOME/auto-router/route-log.jsonl
 
 ## 版本
 
-插件版本 `0.2.0`。目标 DSH `^0.3.0-rc.2`（经 `Runtime.getVersion` 核实）。调研快照：2026-12-16。
+插件版本 `0.2.1`。目标 DSH `^0.3.0-rc.2`（经 `Runtime.getVersion` 核实）。调研快照：2026-12-16。

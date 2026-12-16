@@ -630,10 +630,14 @@ export function apply(ctx, rawConfig) {
   const isUnavailable = (failure) => {
     const code = String(failure?.code || '').toUpperCase()
     const status = Number(failure?.status)
-    if (['MODEL_UNSUPPORTED', 'UNKNOWN_MODEL', 'MODEL_NOT_FOUND', 'INVALID_MODEL'].includes(code)) return true
+    if (['MODEL_UNSUPPORTED', 'UNKNOWN_MODEL', 'MODEL_NOT_FOUND', 'INVALID_MODEL', 'UPSTREAM_UNAVAILABLE', 'UPSTREAM_MODEL_UNAVAILABLE'].includes(code)) return true
     if (status === 404) return true
     const msg = String(failure?.message || '')
     const lower = msg.toLowerCase()
+    // Proxy/router upstream for this model has no healthy backend. Distinct
+    // from rate limiting or auth: another catalog model can serve this request.
+    if (status === 503 && /upstream[_ -]?unavailable|no upstream available|暂无可用渠道|upstream server|code_plan\.upstream/i.test(msg)) return true
+    if (/upstream[_ -]?unavailable|no upstream available|暂无可用渠道/i.test(msg)) return true
     // 400 with model-naming wording often means a delisted/invalid model name.
     if (status === 400 && /model|not found|does not exist|unavailable|deprecated|invalid model/.test(lower)) return true
     // API key valid but its access scope excludes THIS model (TokenHub 403002).
@@ -955,7 +959,11 @@ export function apply(ctx, rawConfig) {
       if (options.purpose) {
         const available = await ctx.llm.listModels(targetProvider).catch(() => [])
         const ids = (available || []).map(m => m.id)
-        const cheap = resolveModelInChannel(config, targetProvider, '@cheap-batch', ids) || config.fallbackModel
+        // Auxiliary calls should not keep pouring usage costs into a model the
+        // main route already found unavailable for this provider.
+        const blocked = unavailable.get(targetProvider) || new Set()
+        const auxPool = ids.filter(id => !blocked.has(id))
+        const cheap = resolveModelInChannel(config, targetProvider, '@cheap-batch', auxPool) || config.fallbackModel
         const auxLabel = { event: 'aux', session: options.sessionId ? String(options.sessionId) : 'aux', channel: targetProvider, purpose: options.purpose, model: cheap }
         const auxOptions = { ...options, provider: targetProvider, model: cheap }
         try {
@@ -973,9 +981,15 @@ export function apply(ctx, rawConfig) {
             ...auxFailure ? {
               code: auxFailure.code ?? null,
               status: auxFailure.status ?? null,
-              message: String(auxFailure.message || 'auxiliary call failed').slice(0, 240),
+                message: String(auxFailure.message || 'auxiliary call failed').slice(0, 240),
             } : {},
           })
+          if (auxFailure && isUnavailable(auxFailure)) {
+            // The aux path does not burn retries for an optional title, but it
+            // must not keep picking this model on the next auxiliary request.
+            if (!unavailable.has(targetProvider)) unavailable.set(targetProvider, new Set())
+            unavailable.get(targetProvider).add(cheap)
+          }
           return
         } catch (error) {
           const failure = error?.failure || error
@@ -1211,8 +1225,17 @@ export function apply(ctx, rawConfig) {
 
         let produced = false
         let retryAttempt = false
+        // A failed proxy can emit usage / replay metadata BEFORE its terminal
+        // error. Metadata is not model output: buffer it until the first
+        // meaningful chunk, so a failed candidate cannot leave behind a fake
+        // usage trace or become immune to fallback merely for emitting usage.
+        const pendingMetadata = []
         try {
           for await (const chunk of ctx.llm.stream(realOptions)) {
+            if (!produced && ['usage', 'replay-state'].includes(chunk?.type)) {
+              pendingMetadata.push(chunk)
+              continue
+            }
             // Provider dispatch and iteration failures normally arrive as a
             // terminal chunk, NOT a throw. Do not log them as served; an
             // unavailable first model can be retried only before output leaks.
@@ -1223,9 +1246,11 @@ export function apply(ctx, rawConfig) {
                 retryAttempt = true
                 break
               }
+              for (const pending of pendingMetadata.splice(0)) yield pending
               yield chunk
               return
             }
+            for (const pending of pendingMetadata.splice(0)) yield pending
             produced = true
             yield chunk
           }

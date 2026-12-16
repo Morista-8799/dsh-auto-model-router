@@ -374,5 +374,73 @@ assert.equal(plugin.__testResolveModelInChannel({
 }, 'tencent-cloud', '@coding-fast', available.map(m => m.id), { costAware: false }), 'deepseek/deepseek-flash')
 assert.equal(forwardedOptions.at(-1).model, 'deepseek/deepseek-flash', '1214 alias wins over visible 1017')
 
+// Small-proxy regression: primary DS is unusable upstream, emits usage BEFORE
+// the 503, and only three catalog models exist. Metadata-only failure must NOT
+// poison the rest of routing. A healthy candidate is streamed instead of simply
+// reporting the first model's upstream failure.
+let proxyPreStep
+const proxyAgent = {
+  id: 'session-small-proxy-fallback',
+  ctx: { on: (_n, fn) => { proxyPreStep = fn }, effect: fn => fn() },
+}
+let onCreatedProxy
+const proxyCtx = {
+  ...context,
+  on: (_n, cb) => { onCreatedProxy = cb },
+  llm: {
+    ...context.llm,
+    listModels: async () => [
+      { id: 'deepseek/deepseek-v4.1-flash' },
+      { id: 'healthy-other' },
+      { id: 'third-other' },
+    ],
+    stream: async function* (options) {
+      forwardedOptions.push(options)
+      if (options.model === 'deepseek/deepseek-v4.1-flash') {
+        yield { type: 'usage', usage: { inputTokens: 1, outputTokens: 0 } }
+        yield {
+          type: 'finish',
+          reason: {
+            kind: 'error',
+            failure: {
+              code: 'SERVER', status: 503,
+              message: '503: {"type":"code_plan.upstream_unavailable","code":"upstream_unavailable","message":"暂无可用渠道 / No upstream available."}',
+            },
+          },
+        }
+        return
+      }
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'text-delta', index: 0, text: 'healthy proxy output' }
+      yield { type: 'finish', reason: { kind: 'complete' } }
+    },
+  },
+}
+plugin.apply(proxyCtx, { enabled: true, diagnostics: false })
+onCreatedProxy({ agent: proxyAgent })
+classifierResponses.push({ domain: 'tool-heavy', difficulty: 3, features: [], effort: 'high', goal: null, subtasks: [] })
+await proxyPreStep({
+  modelSelection: { provider: 'auto-router', model: 'tokenca' }, agent: proxyAgent,
+  messages: [{ ...original, id: 'human-proxy-upstream' }], signal: new AbortController().signal,
+}, next)
+const proxyCallsBeforeAdapter = forwardedOptions.length
+const proxyChunks = []
+for await (const chunk of adapter.stream({
+  provider: 'auto-router', model: 'tokenca',
+  messages: [{ ...original, id: 'human-proxy-upstream' }], sessionId: proxyAgent.id,
+  signal: new AbortController().signal,
+})) proxyChunks.push(chunk)
+assert.deepEqual(forwardedOptions.slice(proxyCallsBeforeAdapter).map(o => o.model), [
+  'deepseek/deepseek-v4.1-flash', 'healthy-other',
+], '503 upstream_unavailable tries the next real candidate')
+assert.ok(proxyChunks.some(c => c.text === 'healthy proxy output'), 'healthy output reaches consumer')
+assert.ok(!proxyChunks.some(c => c.reason?.kind === 'error'), 'failed candidate terminal error is not leaked')
+assert.ok(!proxyChunks.some(c => c.type === 'usage'), 'failed candidate metadata is not leaked')
+for await (const _ of adapter.stream({
+  provider: 'auto-router', model: 'tokenca', purpose: 'session-title',
+  messages: [{ ...original, id: 'human-proxy-upstream' }],
+})) { /* auxiliary calls bypass classification */ }
+assert.equal(forwardedOptions.at(-1).model, 'healthy-other', 'auxiliary calls skip the blacklisted model')
+
 console.log('PASS: real plugin apply; goal creation, phase-aware goal rounds, cached classification, and explicit child routes verified.')
 process.exitCode = 0
