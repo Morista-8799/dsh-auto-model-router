@@ -1,0 +1,78 @@
+provider,provider_display,base_url,model_id,model_display,input_price,output_price,currency,unit,price_note,context_window,source,data_date
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,hy4-flash,Hy4 flash,0.5,2,CNY,per_1M_tokens,限时5折已于2026-11-30结束现为目录价,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,hy4,Hy4,6,18,CNY,per_1M_tokens,限时5折至2026-12-31,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,hy3,Hy3,1,4,CNY,per_1M_tokens,,256K,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,hy-mt3-pro,Hy-MT3-Pro,0.5,2,CNY,per_1M_tokens,翻译专用,8K,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,hy-mt3-lite,Hy-MT3-Lite,0.3,1.2,CNY,per_1M_tokens,翻译专用,8K,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,deepseek-v4.1-flash-economy,DeepSeek V4.1 Flash 经济版,0.8,3.2,CNY,per_1M_tokens,空闲时段价高峰翻倍(1.6/6.4),1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,deepseek/deepseek-flash,DeepSeek-V4.1-Flash-1214 原厂直供,1,4,CNY,per_1M_tokens,空闲时段价高峰翻倍(2/8),1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,glm-5.3,GLM-5.3,8,28,CNY,per_1M_tokens,,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,glm-5.3-flash,GLM-5.3-Flash,0.8,2.8,CNY,per_1M_tokens,,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,glm-5.3-flashx,GLM-5.3-FlashX,2,7,CNY,per_1M_tokens,,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,minimax-m4,MiniMax-M4,5,20,CNY,per_1M_tokens,,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,minimax-m4-highspeed,MiniMax-M4-Highspeed,10,40,CNY,per_1M_tokens,低延迟版,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,minimax-m3.1-flash,MiniMax-M3.1-Flash,1,4,CNY,per_1M_tokens,,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,step-5,Step 5,7,20,CNY,per_1M_tokens,,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,kimi-k3.1-pro,Kimi K3.1 Pro,13,68,CNY,per_1M_tokens,输出价全场最贵,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+hy4,腾讯云(Hy通道),https://tokenhub.tencentmaas.com/v1,hy4-flash,Hy4 flash,0.5,2,CNY,per_1M_tokens,同 tencent-cloud 通道不同baseURL,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+hy4,腾讯云(Hy通道),https://tokenhub.tencentmaas.com/v1,hy4,Hy4,6,18,CNY,per_1M_tokens,限时5折至2026-12-31,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+hy4,腾讯云(Hy通道),https://tokenhub.tencentmaas.com/v1,minimax-m3.1-flash,MiniMax-M3.1-Flash,1,4,CNY,per_1M_tokens,,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
+zhipu-official,智谱开放平台,,glm-5.4,GLM-5.4,8,28,CNY,per_1M_tokens,缓存命中2元,1M,https://docs.bigmodel.cn/cn/guide/start/pricing,2026-12-15
+zhipu-official,智谱开放平台,,glm-5.3,GLM-5.3,8,28,CNY,per_1M_tokens,缓存命中2元,1M,https://docs.bigmodel.cn/cn/guide/start/pricing,2026-12-15
+zhipu-official,智谱开放平台,,glm-5.3-flash,GLM-5.3-Flash,0.8,2.8,CNY,per_1M_tokens,缓存命中0.23元,1M,https://docs.bigmodel.cn/cn/guide/start/pricing,2026-12-15
+zhipu-official,智谱开放平台,,glm-5.3-flashx,GLM-5.3-FlashX,2,7,CNY,per_1M_tokens,缓存命中0.57元,1M,https://docs.bigmodel.cn/cn/guide/start/pricing,2026-12-15
+zhipu-official,智谱开放平台,,glm-5.2,GLM-5.2,8,28,CNY,per_1M_tokens,,1M,https://docs.bigmodel.cn/cn/guide/start/pricing,2026-12-15
+zhipu-official,智谱开放平台,,glm-5.1,GLM-5.1,6,24,CNY,per_1M_tokens,输入<32K价,1M,https://docs.bigmodel.cn/cn/guide/start/pricing,2026-12-15
+zhipu-official,智谱开放平台,,glm-5-turbo,GLM-5-Turbo,5,22,CNY,per_1M_tokens,输入<32K价,1M,https://docs.bigmodel.cn/cn/guide/start/pricing,2026-12-15
+zhipu-official,智谱开放平台,,glm-5,GLM-5,4,18,CNY,per_1M_tokens,输入<32K价,1M,https://docs.bigmodel.cn/cn/guide/start/pricing,2026-12-15
+siliconflow,硅基流动,https://api.siliconflow.cn/v1,deepseek-ai/DeepSeek-V4.1-Flash,DeepSeek-V4.1-Flash,2,8,CNY,per_1M_tokens,0-2点/8-24点价;2-8点半价(1/4),1M,https://www.siliconflow.cn/pricing,2026-12-15
+siliconflow,硅基流动,https://api.siliconflow.cn/v1,deepseek-ai/DeepSeek-V4-Flash,DeepSeek-V4-Flash,3,9,CNY,per_1M_tokens,高峰期;2-8点低谷1.5/4.5,1M,https://www.siliconflow.cn/pricing,2026-12-15
+siliconflow,硅基流动,https://api.siliconflow.cn/v1,deepseek-ai/DeepSeek-V4-Pro,DeepSeek-V4-Pro,12,24,CNY,per_1M_tokens,,1M,https://www.siliconflow.cn/pricing,2026-12-15
+siliconflow,硅基流动,https://api.siliconflow.cn/v1,zai-org/GLM-5.3,GLM-5.3,8,28,CNY,per_1M_tokens,,1M,https://www.siliconflow.cn/pricing,2026-12-15
+siliconflow,硅基流动,https://api.siliconflow.cn/v1,zai-org/GLM-5.3-Flash,GLM-5.3-Flash,0.8,2.8,CNY,per_1M_tokens,,1M,https://www.siliconflow.cn/pricing,2026-12-15
+siliconflow,硅基流动,https://api.siliconflow.cn/v1,moonshotai/Kimi-K2.7-Code,Kimi-K2.7-Code,6.5,27,CNY,per_1M_tokens,非K3系,256K,https://www.siliconflow.cn/pricing,2026-12-15
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,deepseek-v4.1-flash-1214,DeepSeek-V4.1-Flash-1214,1.4,5.6,CNY,per_1M_tokens,折扣价(原价2/8);积分计价推测1积分≈1元未证实,1M,https://api.suanjiayun.com/modelList,2026-12-16
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,deepseek-v4-pro-0813,DeepSeek-V4-Pro-0813,6.3,18.9,CNY,per_1M_tokens,折扣价(原价9/27),1M,https://api.suanjiayun.com/modelList,2026-12-16
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,glm-5.4,GLM-5.4,5.6,19.6,CNY,per_1M_tokens,折扣价(原价8/28),1M,https://api.suanjiayun.com/modelList,2026-12-16
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,glm-5.3-flash,GLM-5.3-Flash,0.4,1.4,CNY,per_1M_tokens,折扣价(原价0.8/2.8),1M,https://api.suanjiayun.com/modelList,2026-12-16
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,kimi-k3.1-pro,Kimi K3.1 Pro,9.1,47.6,CNY,per_1M_tokens,折扣价(原价13/68),1M,https://api.suanjiayun.com/modelList,2026-12-16
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,minimax-m4,MiniMax-M4,3.5,14,CNY,per_1M_tokens,折扣价(原价5/20),1M,https://api.suanjiayun.com/modelList,2026-12-16
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,mimo-v2.6-flash,MiMo-V2.6-Flash,0.5,1,CNY,per_1M_tokens,折扣价(原价1/2),1M,https://api.suanjiayun.com/modelList,2026-12-16
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,mimo-v2.6-pro,MiMo-V2.6-Pro,1.5,3,CNY,per_1M_tokens,折扣价(原价3/6),1M,https://api.suanjiayun.com/modelList,2026-12-16
+aliyun-bailian,阿里云百炼,https://dashscope.aliyuncs.com/compatible-mode/v1,deepseek-v4.1-flash,DeepSeek-V4.1-Flash,1,4,CNY,per_1M_tokens,空闲时段价;忙时2/8,1M,https://help.aliyun.com/zh/model-studio/model-pricing,2026-12-15
+aliyun-bailian,阿里云百炼,https://dashscope.aliyuncs.com/compatible-mode/v1,deepseek-v4-pro-0813,DeepSeek-V4-Pro-0813,4.5,13.5,CNY,per_1M_tokens,空闲时段价;忙时9/27,1M,https://help.aliyun.com/zh/model-studio/model-pricing,2026-12-15
+aliyun-bailian,阿里云百炼,https://dashscope.aliyuncs.com/compatible-mode/v1,glm-5.4,GLM-5.4,8,28,CNY,per_1M_tokens,,1M,https://help.aliyun.com/zh/model-studio/model-pricing,2026-12-15
+aliyun-bailian,阿里云百炼,https://dashscope.aliyuncs.com/compatible-mode/v1,kimi-k3.1-pro,Kimi K3.1 Pro,13,68,CNY,per_1M_tokens,缓存命中1.3,1M,https://help.aliyun.com/zh/model-studio/model-pricing,2026-12-15
+aliyun-bailian,阿里云百炼,https://dashscope.aliyuncs.com/compatible-mode/v1,minimax-m4,MiniMax-M4,5,20,CNY,per_1M_tokens,,1M,https://help.aliyun.com/zh/model-studio/model-pricing,2026-12-15
+aliyun-bailian,阿里云百炼,https://dashscope.aliyuncs.com/compatible-mode/v1,mimo-v2.6-pro-ultraspeed,MiMo-V2.6-Pro-UltraSpeed,30,60,CNY,per_1M_tokens,高速版,1M,https://help.aliyun.com/zh/model-studio/model-pricing,2026-12-15
+aliyun-bailian,阿里云百炼,https://dashscope.aliyuncs.com/compatible-mode/v1,step-5,Step 5,7,20,CNY,per_1M_tokens,,1M,https://help.aliyun.com/zh/model-studio/model-pricing,2026-12-15
+volcengine-ark,火山引擎方舟,https://ark.cn-beijing.volces.com/api/v3,glm-5.4,GLM-5.4,8,28,CNY,per_1M_tokens,缓存命中2元,1M,https://docs.volcengine.com/docs/ark/model-pricing?lang=zh,2026-12-15
+volcengine-ark,火山引擎方舟,https://ark.cn-beijing.volces.com/api/v3,kimi-k3.1-pro,Kimi K3.1 Pro,13,68,CNY,per_1M_tokens,缓存命中1.3元,1M,https://docs.volcengine.com/docs/ark/model-pricing?lang=zh,2026-12-15
+volcengine-ark,火山引擎方舟,https://ark.cn-beijing.volces.com/api/v3,deepseek-v4.1-flash,DeepSeek-V4.1-Flash,1,4,CNY,per_1M_tokens,空闲时段价;峰2/8,1M,https://docs.volcengine.com/docs/ark/model-pricing?lang=zh,2026-12-15
+volcengine-ark,火山引擎方舟,https://ark.cn-beijing.volces.com/api/v3,deepseek-v4-pro,DeepSeek-V4-Pro,9,27,CNY,per_1M_tokens,正式版,1M,https://docs.volcengine.com/docs/ark/model-pricing?lang=zh,2026-12-15
+openrouter,OpenRouter,https://openrouter.ai/api/v1,deepseek/deepseek-v4.1-flash-1214,DeepSeek V4.1 Flash 1214,0.034,0.40,USD,per_1M_tokens,聚合平台多provider路由,1M,https://openrouter.ai/models,2026-12-16
+openrouter,OpenRouter,https://openrouter.ai/api/v1,deepseek/deepseek-v4.1-flash-1017,DeepSeek V4.1 Flash 1017,0.036,0.50,USD,per_1M_tokens,,1M,https://openrouter.ai/models,2026-12-16
+openrouter,OpenRouter,https://openrouter.ai/api/v1,deepseek/deepseek-v4-pro-0813,DeepSeek V4 Pro 0813,0.5491,1.647,USD,per_1M_tokens,,1M,https://openrouter.ai/models,2026-12-16
+openrouter,OpenRouter,https://openrouter.ai/api/v1,moonshotai/kimi-k3.1-pro,Kimi K3.1 Pro,0.21,8,USD,per_1M_tokens,输入便宜输出极贵,1M,https://openrouter.ai/moonshotai/kimi-k3.1-pro,2026-12-16
+openrouter,OpenRouter,https://openrouter.ai/api/v1,minimax/minimax-m4,MiniMax M4,0.80,3.10,USD,per_1M_tokens,,1M,https://openrouter.ai/models,2026-12-16
+openrouter,OpenRouter,https://openrouter.ai/api/v1,zai-org/glm-5.3-flash,GLM-5.3-Flash,0.042,0.184,USD,per_1M_tokens,,1M,https://openrouter.ai/models,2026-12-16
+openrouter,OpenRouter,https://openrouter.ai/api/v1,zai-org/glm-5.4,GLM-5.4,1.20,4,USD,per_1M_tokens,,1M,https://openrouter.ai/models,2026-12-16
+openrouter,OpenRouter,https://openrouter.ai/api/v1,tencent/hy4-flash,Hy4 Flash,0.035,0.1405,USD,per_1M_tokens,,1M,https://openrouter.ai/models,2026-12-16
+openrouter,OpenRouter,https://openrouter.ai/api/v1,xiaomi/mimo-v2.6-flash,MiMo-V2.6-Flash,0.14,0.28,USD,per_1M_tokens,,1M,https://openrouter.ai/models,2026-12-16
+openrouter,OpenRouter,https://openrouter.ai/api/v1,stepfun/step-5,Step 5,1,2.70,USD,per_1M_tokens,,1M,https://openrouter.ai/models,2026-12-16
+deepinfra,DeepInfra,https://api.deepinfra.com/v1/openai,deepseek-ai/DeepSeek-V4.1-Flash-1214,DeepSeek V4.1 Flash 1214,0.098,0.294,USD,per_1M_tokens,51% off,1M,https://deepinfra.com/pricing,2026-12-16
+deepinfra,DeepInfra,https://api.deepinfra.com/v1/openai,deepseek-ai/DeepSeek-V4-Pro-0813,DeepSeek V4 Pro 0813,1.30,2.60,USD,per_1M_tokens,,1M,https://deepinfra.com/pricing,2026-12-16
+deepinfra,DeepInfra,https://api.deepinfra.com/v1/openai,moonshotai/Kimi-K3.1-Pro,Kimi K3.1 Pro,1.90,9.50,USD,per_1M_tokens,,1M,https://deepinfra.com/pricing,2026-12-16
+together,Together AI,https://api.together.xyz/v1,deepseek-ai/DeepSeek-V4.1-Flash-1214,DeepSeek V4.1 Flash 1214,0.24,0.96,USD,per_1M_tokens,,1M,https://www.together.ai/pricing,2026-12-16
+together,Together AI,https://api.together.xyz/v1,tencent/Hy4,Hy4,0.83,2.50,USD,per_1M_tokens,,1M,https://www.together.ai/pricing,2026-12-16
+together,Together AI,https://api.together.xyz/v1,stepfun/Step-5,Step 5,1,2.70,USD,per_1M_tokens,,1M,https://www.together.ai/pricing,2026-12-16
+fireworks,Fireworks AI,https://api.fireworks.ai/inference/v1,accounts/fireworks/models/kimi-k3.1-pro,Kimi K3.1 Pro,2,10,USD,per_1M_tokens,缓存0.20;Spot/Flex 5折,1M,https://fireworks.ai/pricing,2026-12-16
+fireworks,Fireworks AI,https://api.fireworks.ai/inference/v1,accounts/fireworks/models/deepseek-v4.1-flash,DeepSeek V4.1 Flash,0.30,1.20,USD,per_1M_tokens,缓存0.006,1M,https://fireworks.ai/pricing,2026-12-16
+aihubmix,AIHubMix,https://aihubmix.com/v1,deepseek-v4.1-flash-1214,DeepSeek V4.1 Flash 1214,0.1617,0.6468,USD,per_1M_tokens,,1M,https://aihubmix.com/models,2026-12-16
+aihubmix,AIHubMix,https://aihubmix.com/v1,minimax-m4,MiniMax M4,0.88,3.41,USD,per_1M_tokens,,1M,https://aihubmix.com/models,2026-12-16
+aihubmix,AIHubMix,https://aihubmix.com/v1,glm-5.4,GLM 5.4,1.1765,4.1176,USD,per_1M_tokens,,1M,https://aihubmix.com/models,2026-12-16
+aihubmix,AIHubMix,https://aihubmix.com/v1,step-5,Step 5,1.08,3.0888,USD,per_1M_tokens,,1M,https://aihubmix.com/models,2026-12-16
+mimo-official,小米MiMo,,mimo-v2.6-pro,MiMo-V2.6-Pro,0.435,0.87,USD,per_1M_tokens,国内3/6元;异步批量5折,1M,https://www.datalearner.com/ai-models/pretrained-models/mimo-v2-6-pro,2026-12-16
+mimo-official,小米MiMo,,mimo-v2.6-flash,MiMo-V2.6-Flash,0.14,0.28,USD,per_1M_tokens,国内1/2元,1M,https://www.datalearner.com/ai-models/pretrained-models/mimo-v2-6-flash,2026-12-16
+mimo-official,小米MiMo,,mimo-v2.6-pro-ultraspeed,MiMo-V2.6-Pro-UltraSpeed,4.35,8.70,USD,per_1M_tokens,约标准档10倍价;官方称20x速度,1M,https://www.datalearner.com/ai-models/pretrained-models/mimo-v2-6-pro-ultraspeed,2026-12-16
+kimi-official,Kimi开放平台,,kimi-k3.1-pro,Kimi K3.1 Pro,2,10,USD,per_1M_tokens,标准模式;高速4/20;批量6折,1M,https://platform.kimi.com/docs/pricing/chat,2026-12-15
