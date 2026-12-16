@@ -468,5 +468,59 @@ for await (const _ of adapter.stream({
 })) { /* auxiliary calls bypass classification */ }
 assert.equal(forwardedOptions.at(-1).model, 'healthy-other', 'auxiliary calls skip the blacklisted model')
 
+// Classification also marks a dead upstream unhealthy. Otherwise each retry
+// repeats the same token-burning pattern before even reaching the real model.
+let badClassifierPreStep
+const badClassifierModel = 'deepseek/deepseek-v4.1-flash'
+let badClassifierCalls = 0
+const badClassifierCtx = {
+  ...context,
+  llm: {
+    ...context.llm,
+    listModels: async () => [
+      { id: badClassifierModel }, { id: 'healthy-one' }, { id: 'healthy-two' },
+    ],
+    prepareCall: (config, signal, configure) => {
+      if (config.model === badClassifierModel) {
+        badClassifierCalls++
+        return Promise.resolve({
+          config,
+          stream: async function* () {
+            yield {
+              type: 'finish', reason: {
+                kind: 'error', failure: {
+                  code: 'SERVER', status: 503,
+                  message: '503 {"type":"code_plan.upstream_unavailable","message":"暂无可用渠道 / No upstream available."}',
+                },
+              },
+            }
+          },
+        })
+      }
+      return context.llm.prepareCall(config, signal, configure)
+    },
+  },
+}
+let onCreatedBadClassifier
+const classifierAgent = {
+  id: 'session-bad-classifier',
+  ctx: { on: (_n, fn) => { badClassifierPreStep = fn }, effect: fn => fn() },
+}
+const classifierCaptureCtx = { ...badClassifierCtx, on: (_n, cb) => { onCreatedBadClassifier = cb } }
+plugin.apply(classifierCaptureCtx, { enabled: true, diagnostics: false })
+onCreatedBadClassifier({ agent: classifierAgent })
+for (const id of ['bad-classifier-one', 'bad-classifier-two']) {
+  await badClassifierPreStep({
+    modelSelection: { provider: 'auto-router', model: 'tokenca' }, agent: classifierAgent,
+    messages: [{ ...original, id }], signal: new AbortController().signal,
+  }, next)
+}
+assert.equal(badClassifierCalls, 1, 'dead upstream classifier is not retried on the next turn')
+for await (const _ of adapter.stream({
+  provider: 'auto-router', model: 'tokenca', purpose: 'session-title',
+  messages: [{ ...original, id: 'bad-classifier-two' }],
+})) { /* auxiliary titles should choose the healthy route */ }
+assert.equal(forwardedOptions.at(-1).model, 'healthy-one', 'even title generation skips the dead upstream')
+
 console.log('PASS: real plugin apply; goal creation, phase-aware goal rounds, cached classification, and explicit child routes verified.')
 process.exitCode = 0

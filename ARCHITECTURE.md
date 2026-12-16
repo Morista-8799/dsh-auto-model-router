@@ -31,7 +31,7 @@
 1. **路径 1：注册虚拟 provider `auto-router`，显示为 "Auto"**；其"模型列表"= 其他已注册 provider 的显示名（如"腾讯云TokenHub"）。用户选 `Auto / 某provider` = 显式 opt-in，不选就完全无感。
 2. **真正改模型**：在 adapter `stream()` 里转发到真实 provider/model；不改 persona、不碰 `{model}` 变量（DSH 自己的 `systemPrompt.variable('model', ...)` 解析自真实请求头 → 身份如实**通过追加一行运行时事实**（`identityLine`）让模型被问"你是什么模型"时回答真实模型名，不碰固定 opener / persona 前缀。
 3. **每轮（每个 step）重新分类、动态切换**，不是开局选一次锁死。同一会话里"写工具"上旗舰、"改一行"落 flash。
-4. **分类器**：纯 LLM、temperature 0、只传当前轮文本（短指令带上文摘要）、输出严格 JSON、`maxOutputTokens` 默认 1024、`timeoutMs` 默认 12000。失败/超时/解析失败换同类候选；`onClassifyFailure: error` **严格模式**——分类失败直接报错，绝不静默降级到便宜模型（用户明确反对 fallback 掩盖问题）。
+4. **分类器**：纯 LLM、temperature 0、只传当前轮文本（短指令带上文摘要）、输出严格 JSON、`maxOutputTokens` 默认 4096、`timeoutMs` 默认 20000。失败/超时/解析失败换同类候选；`onClassifyFailure: error` **严格模式**——分类失败直接报错，绝不静默降级到便宜模型（用户明确反对 fallback 掩盖问题）。
 5. **能力标签（domain × 特性），不是"简单用小模型、复杂用大杯**：`pickTag()` 优先级 = 特性 feature（drawing > image > realtime > cheap-batch > long-context）> domain 标签（coding fast/deep、reasoning、writing、tool、general）。**初衷原话："不同的大模型擅长的方向不同，所以不同的活交给不同的大模型干。"**
 6. **按通道自适应**：`resolveModelInChannel()` 读 `ctx.llm.listModels(所选通道)`，标签的模式串在该通道实际提供的模型里匹配；**版本感知**（1214 > 1017）、**精确 id 优先**（pattern `hy4` 不误命中 `hy4-flash`）、**高价变体排除**（`PREMIUM_SPEED` 排除 flashx/highspeed/ultraspeed/turbo，仅 `realtime` 标签允许）。
 7. **只自动选 `reasoningEffort`**（目标模型声明支持才设，否则取最高声明档位/省略）。`temperature`/`maxTokens`/`stop` 不碰——DSH 无受支持的每轮覆盖 API（用户："它应该是不想让用户自己动，所以我也不动"）。
@@ -110,6 +110,7 @@
 | 21 | 价高模型总排在候选首位，价格表仅用于换模型；无日期 `deepseek-flash` 被 1017 比掉 | `resolveModelInChannel` 早退首个 pattern；`versionOf` 给裸别名 0 | 难度 1–3 reasoning/writing 走 `-value` 标签，在候选内按每轮估算人民币费用排序；硬能力标签不强行降级；已知 Flash 别名映射 1214，查价走该 provider 自有 1214 行 |
 | 22 | 只有少量候选的中转站持续调用失效模型，`upstream_unavailable` 不回退 | 只认少数 model-not-found 类错误；usage 元数据曾被视为已开始输出 | 识别 503 上游无渠道与 code_plan 变体，未输出正文才换模型；元数据先缓冲、失败即丢弃，成功才交给下游；辅助请求也绕开本会话黑名单 |
 | 23 | 同一用户请求在 agent 后续 step 里反复各派 2 个子 agent，累计扩增上下文并请烧钱 | 将"每步重新分类"误当作"每步都可重新编排"，没有 task idempotency guard | 一次性委派键为用户任务 id 加目标通道，**在 await 启动孩子之前**就预占；后续 step 即使仍给出同样 subtasks 也必须跳过；显式重试或换通道才允许新轮次。插件自动 goal 额外传入 `maxGoalRounds` 默认 8（原生官方默认 256），只限自建目标 |
+| 24 | 真实复杂任务过不了分类，JSON 输出为空，还重复撞失效上游 | 1024 tokens 全被 thinking 吞掉；分类失败原先不记黑名单，辅助调用也再撞死模型 | 分类预算默认 4096 / 20s；分类终态错误和异常按 isUnavailable 共同拉黑、影响下一步分类与辅助请求；保留严格 fail，不偷塞任意便宜模型做复杂任务 |
 
 ## 7. DSH API 硬约束清单（查证过的，勿假设）
 

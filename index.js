@@ -87,8 +87,8 @@ export const Config = z.object({
   classifier: z.object({
     provider: z.string().default('tencent-cloud'),
     model: z.string().default('hy4-flash'),
-    maxOutputTokens: z.number().min(16).max(4096).default(1024),
-    timeoutMs: z.number().min(100).max(60000).default(12000),
+    maxOutputTokens: z.number().min(16).max(4096).default(4096),
+    timeoutMs: z.number().min(100).max(60000).default(20000),
     maxInputBytes: z.number().min(256).default(12000),
     temperature: z.number().default(0),
     candidates: z.array(routeSchema).default([]),
@@ -164,8 +164,8 @@ function resolveConfig(raw) {
     enabled: c.enabled !== false,
     classifier: {
       candidates: candidates.map(x => ({ provider: x.provider, model: x.model })),
-      maxOutputTokens: clampInt(c.classifier?.maxOutputTokens, 16, 4096, 1024),
-      timeoutMs: clampInt(c.classifier?.timeoutMs, 100, 60000, 12000),
+      maxOutputTokens: clampInt(c.classifier?.maxOutputTokens, 16, 4096, 4096),
+      timeoutMs: clampInt(c.classifier?.timeoutMs, 100, 60000, 20000),
       maxInputBytes: clampInt(c.classifier?.maxInputBytes, 256, 1024 * 1024, 12000),
       temperature: typeof c.classifier?.temperature === 'number' ? c.classifier.temperature : 0,
     },
@@ -652,6 +652,16 @@ export function apply(ctx, rawConfig) {
     return false
   }
 
+  /** Mark BOTH candidates of classification and main forwarding unhealthy.
+   * Otherwise every retry re-wastes provider calls on the same dead DeepSeek.
+   */
+  const markIfUnavailable = (failure, provider, modelId) => {
+    if (!isUnavailable(failure)) return false
+    if (!unavailable.has(provider)) unavailable.set(provider, new Set())
+    unavailable.get(provider).add(modelId)
+    return true
+  }
+
   /** Stable identity of the current user turn, shared between pre-step and
    *  the adapter stream so classification runs only ONCE per turn. */
   const currentTurnKey = (messages) => {
@@ -900,12 +910,14 @@ export function apply(ctx, rawConfig) {
           // (e.g. 402 arrears). Treat it as a failed candidate and try the next.
           const finish = assembler.finish
           if (finish?.kind === 'error') {
+            markIfUnavailable(finish.failure, candidate.provider, candidate.model)
             appendRouteLog(config, {
               event: 'classify-error',
               session: targetProvider,
               provider: candidate.provider,
               model: candidate.model,
               code: finish.failure?.code ?? null,
+              status: finish.failure?.status ?? null,
               message: String(finish.failure?.message || '').slice(0, 240),
             })
             continue
@@ -931,13 +943,16 @@ export function apply(ctx, rawConfig) {
             appendRouteLog(config, { event: 'classify-aborted', session: targetProvider, model: candidate.model })
             return undefined
           }
+          const failure = error?.failure || error
+          markIfUnavailable(failure, candidate.provider, candidate.model)
           appendRouteLog(config, {
             event: 'classify-error',
             session: targetProvider,
             provider: candidate.provider,
             model: candidate.model,
-            code: error?.code ?? error?.failure?.code ?? null,
-            message: String(error?.message || error?.failure?.message || error).slice(0, 240),
+            code: failure?.code ?? null,
+            status: failure?.status ?? null,
+            message: String(failure?.message || error).slice(0, 240),
           })
           // try next candidate
         }
