@@ -20,6 +20,17 @@ const classifierInputs = []
 const classifierResponses = []
 let classifierCalls = 0
 let failClassifier = false
+const forwardedOptions = []
+
+// Tiny in-channel price fixture (CNY / MTok): cheap Hy4, mid-price DeepSeek
+// 1214 and expensive MiniMax-M4. Unlisted models stay price-unknown on purpose.
+const MOCK_PRICES = {
+  'hy4-flash': { i: 0.5, o: 2, c: 'CNY' },
+  hy4: { i: 6, o: 18, c: 'CNY' },
+  'glm-5.3-flash': { i: 0.8, o: 2.8, c: 'CNY' },
+  'deepseek/deepseek-flash': { i: 1, o: 4, c: 'CNY' },
+  'minimax-m4': { i: 5, o: 20, c: 'CNY' },
+}
 
 class MockAssembler {
   constructor() { this.blocksValue = []; this.finish = undefined }
@@ -51,7 +62,7 @@ const mocks = {
   '@deepseek-ai/cordis': {},
   '@deepseek-ai/dsh-agent': {},
   '@deepseek-ai/schemastery': { z, default: z },
-  './prices.js': { lookupPrice: () => null },
+  './prices.js': { lookupPrice: (_provider, id) => MOCK_PRICES[id] || null },
   'node:url': await import('node:url'),
 }
 
@@ -61,6 +72,9 @@ source = source.replaceAll(/^import \{([^}]+)\} from '([^']+)'$/gm,
 source = source.replaceAll(/^import ([\w$]+) from '([^']+)'$/gm,
   (_line, name, specifier) => `const ${name} = globalThis.__orchestratorMocks[${JSON.stringify(specifier)}].default`)
 globalThis.__orchestratorMocks = mocks
+// Test-only imports of pure helpers, appended to the in-memory source rather
+// than leasing internal wrappers into the actual plugin package's API.
+source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags }'
 let plugin
 try {
   plugin = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
@@ -86,6 +100,7 @@ const available = [
   { id: 'hy4-flash', name: 'Hy4 flash' },
   { id: 'hy4', name: 'Hy4' },
   { id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek V4.1 Flash' },
+  { id: 'deepseek/deepseek-flash', name: 'DeepSeek V4.1 Flash 1214' },
   { id: 'minimax-m4', name: 'MiniMax M4' },
 ]
 const activations = []
@@ -138,6 +153,7 @@ const context = {
       })
     },
     stream: async function* (options) {
+      forwardedOptions.push(options)
       yield { type: 'finish', reason: { kind: 'complete' } }
     },
   },
@@ -282,6 +298,7 @@ const ctxFailing = { ...context, on: (_n, cb) => { onCreatedFailing = cb } }
 plugin.apply(ctxFailing, { enabled: true, onClassifyFailure: 'error', diagnostics: false })
 onCreatedFailing({ agent: failingAgent })
 classifierResponses.length = 0
+classifierCalls = 0
 failClassifier = true
 await failingPreStep({
   modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
@@ -299,6 +316,63 @@ await assert.rejects(async () => {
   })) { /* no output expected */ }
 }, /classification failed/)
 assert.equal(classifierCalls, callsBeforeStrictFailure, 'strict failure must not re-run the classifier')
+
+// A difficulty-3 reasoning task enters the value tag and picks by per-turn
+// price, not simply the strongest/first reasoning entry (which is MiniMax-M4).
+failClassifier = false
+let valuePreStep
+const valueAgent = {
+  id: 'session-value-routing',
+  ctx: { on: (_n, fn) => { valuePreStep = fn }, effect: fn => fn() },
+}
+let onCreatedValue
+const ctxValue = { ...context, on: (_n, cb) => { onCreatedValue = cb } }
+plugin.apply(ctxValue, { enabled: true, diagnostics: false })
+onCreatedValue({ agent: valueAgent })
+classifierResponses.push({
+  domain: 'reasoning', difficulty: 3, features: [], effort: 'high', goal: null, subtasks: [],
+})
+await valuePreStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent: valueAgent,
+  messages: [{ ...original, id: 'human-value-reasoning' }],
+  signal: new AbortController().signal,
+}, next)
+for await (const _ of adapter.stream({
+  provider: 'auto-router', model: 'tencent-cloud',
+  messages: [{ ...original, id: 'human-value-reasoning' }], sessionId: valueAgent.id,
+  signal: new AbortController().signal,
+})) { /* just capture the forwarded model */ }
+assert.equal(forwardedOptions.at(-1).model, 'hy4-flash', 'moderate work uses the cheapest sufficient priced model')
+
+// Even without price ranking, an unversioned DeepSeek alias resolves to 1214
+// instead of letting visible 1017 win versionOf()'s game.
+let versionPreStep
+const versionAgent = {
+  id: 'session-latest-version',
+  ctx: { on: (_n, fn) => { versionPreStep = fn }, effect: fn => fn() },
+}
+let onCreatedVersion
+const ctxVersion = { ...context, on: (_n, cb) => { onCreatedVersion = cb } }
+plugin.apply(ctxVersion, { enabled: true, costAware: false, diagnostics: false })
+onCreatedVersion({ agent: versionAgent })
+classifierResponses.push({ domain: 'coding', difficulty: 3, features: [], goal: null, subtasks: [] })
+await versionPreStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' }, agent: versionAgent,
+  messages: [{ ...original, id: 'human-version-priority' }], signal: new AbortController().signal,
+}, next)
+for await (const _ of adapter.stream({
+  provider: 'auto-router', model: 'tencent-cloud',
+  messages: [{ ...original, id: 'human-version-priority' }], sessionId: versionAgent.id,
+  signal: new AbortController().signal,
+})) { /* no output needed */ }
+assert.equal(plugin.__testVersionOf('deepseek/deepseek-flash'), 1214)
+assert.equal(plugin.__testVersionOf('deepseek-v4.1-flash-1017'), 1017)
+assert.equal(plugin.__testResolveModelInChannel({
+  tags: plugin.__testDefaultTags, fallbackModel: 'hy4-flash', excludeModels: [],
+  costEstimate: { inputTokens: 20000, outputTokens: 2000, usdToCny: 7.2 },
+}, 'tencent-cloud', '@coding-fast', available.map(m => m.id), { costAware: false }), 'deepseek/deepseek-flash')
+assert.equal(forwardedOptions.at(-1).model, 'deepseek/deepseek-flash', '1214 alias wins over visible 1017')
 
 console.log('PASS: real plugin apply; goal creation, phase-aware goal rounds, cached classification, and explicit child routes verified.')
 process.exitCode = 0

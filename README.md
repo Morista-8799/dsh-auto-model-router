@@ -143,6 +143,8 @@ $DSH_HOME/auto-router/route-log.jsonl
 
 `costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比较"切换收益 vs 缓存损失"：
 
+- **初次选择也比较价格**：难度 1–3 的推理走 `@reasoning-value`，写作走 `@writing-value`，在标签的候选内按每次调用的估算人民币成本（输入/输出单价换算）选够用的便宜模型，而不是固定拿最强最贵的那个。
+- 难度 4–5 仍优先能力；`drawing` / `visual` / `realtime` / `long-context` 是硬能力需求，**不会为省钱强行降级能力**。
 - 记住每个会话上一轮用的真实模型；换模型会丢 provider 侧提示词缓存（尤其跨 provider）。
 - 目标更便宜：仅当每轮节省明显大于缓存重建代价、或便宜 30% 以上才切。
 - 目标更贵：仅当难度确实高（4–5）才切（能力优先）。
@@ -155,7 +157,7 @@ $DSH_HOME/auto-router/route-log.jsonl
 能力判断来自第三方独立评测（[Artificial Analysis](https://artificialanalysis.ai/leaderboards/models)、[DataLearner](https://www.datalearner.com/leaderboards/external/aa-quality-index)），不采信厂商官网自吹；价格来自官方定价页。完整调研见 `模型能力调研.md`。默认规则的关键结论：
 
 - `hy4-flash`：最便宜（TokenHub ¥0.5/2，限时半价），对模糊指令迅速完成——分类器与低难度首选。
-- `deepseek/deepseek-flash`（V4.1-Flash-1214）：AA 41、232 tok/s、闲时 ¥1/4——中难度性价比首选。
+- `deepseek/deepseek-flash`（V4.1-Flash-1214）：AA 41、232 tok/s、闲时 ¥1/4——中难度性价比候选。裸 `deepseek-flash` 这类无日期别名按 1214 计，不会再被旧 1017 击败；同时出现时优先新版。价格只在所选通道的允许模型列表内比较，不跨通道强行选。
 - `hy4`：AA 34.57、DeepSWE 74.9——高难度通用/Agent。
 - Kimi K3.1 Pro：AA 47 但输出 ¥68/百万，性价比最差——默认不进规则。
 
@@ -168,4 +170,4 @@ $DSH_HOME/auto-router/route-log.jsonl
 
 ## 版本
 
-目标 DSH `^0.3.0-rc.2`（经 `Runtime.getVersion` 核实）。调研快照：2026-12-16。
+插件版本 `0.2.0`。目标 DSH `^0.3.0-rc.2`（经 `Runtime.getVersion` 核实）。调研快照：2026-12-16。

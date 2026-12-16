@@ -47,6 +47,10 @@ const DEFAULT_TAGS = {
   'coding-deep': ['deepseek-v4-pro', 'glm-5.4', 'minimax-m4', 'mimo-v2.6-pro', 'hy4', 'qwen4-max'],
   'reasoning': ['minimax-m4', 'deepseek-v4.1-flash', 'mimo-v2.6-pro', 'glm-5.4', 'deepseek-v4-pro', 'qwen4-max'],
   'writing': ['kimi-k3.1-pro', 'glm-5.4', 'minimax-m4', 'kimi-k3', 'deepseek-v4.1-flash'],
+  // Value tags: smaller tasks choose by price among these otherwise-sufficient
+  // candidates, instead of paying for the strongest model on every request.
+  'reasoning-value': ['deepseek-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'glm-5.3-flash', 'mimo-v2.6-pro', 'hy4', 'minimax-m4'],
+  'writing-value': ['deepseek-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4', 'minimax-m4'],
   'tool': ['glm-5.3-flash', 'mimo-v2.6-pro', 'deepseek-v4.1-flash', 'hy4'],
   'general': ['hy4-flash', 'glm-5.3-flash', 'deepseek-v4.1-flash', 'mimo-v2.6-flash'],
   // --- feature tags (orthogonal, checked before domain) ---
@@ -200,6 +204,10 @@ function resolveConfig(raw) {
  */
 /** Extract a comparable version number from a model id (e.g. 1214 -> 1214, no suffix -> 0). */
 function versionOf(id) {
+  // A bare `deepseek-flash` API id is the current V4.1-Flash-1214 alias in
+  // known catalogs. Treat such unversioned aliases as 1214 rather than 0;
+  // otherwise the older visible 1017 invitation wins every comparison.
+  if (DEEPSEEK_FLASH_ALIASES.has(String(id).toLowerCase())) return 1214
   const m = String(id).match(/(?:-|_)(\d{4,8})(?:$|[-_])/g)
   if (!m?.length) return 0
   const nums = m.map(part => Number(part.replace(/^[-_]/, ''))).filter(Number.isFinite)
@@ -209,7 +217,14 @@ function versionOf(id) {
 /** Premium speed variants that must NOT satisfy a generic 'flash' pattern. */
 const PREMIUM_SPEED = /flashx|highspeed|ultra[-_]?speed|turbo/i
 
-function resolveModelInChannel(config, provider, spec, availableIds) {
+const DEEPSEEK_FLASH_ALIASES = new Set([
+  'deepseek-flash', 'deepseek-v4.1-flash', 'deepseek-v4.1-flash-1214',
+  'deepseek/deepseek-flash', 'deepseek/deepseek-v4.1-flash',
+  'deepseek/deepseek-v4.1-flash-1214',
+  'deepseek-ai/deepseek-v4.1-flash', 'deepseek-ai/deepseek-v4.1-flash-1214',
+])
+
+function resolveModelInChannel(config, provider, spec, availableIds, options = undefined) {
   const ids = availableIds.map(id => String(id)).filter(id => !config.excludeModels.includes(id))
   if (!ids.length) return null
   const pickTag = (tag) => {
@@ -218,21 +233,33 @@ function resolveModelInChannel(config, provider, spec, availableIds) {
     const allowPremium = tag === 'realtime'
     const pool = allowPremium ? ids : ids.filter(id => !PREMIUM_SPEED.test(id))
     const effectivePool = pool.length ? pool : ids // if that removes everything, use all
-    for (const pattern of patterns) {
+    const priceSensitive = options?.costAware !== false
+      && ((Number(options?.difficulty) <= 3) || tag.endsWith('-value') || tag === 'cheap-batch')
+    const ranked = []
+    for (const [index, pattern] of patterns.entries()) {
       const p = pattern.toLowerCase()
       // A generic 'flash' pattern must not match 'flashx'/highspeed variants.
       const usePool = (!allowPremium && p === 'flash') ? effectivePool.filter(id => !PREMIUM_SPEED.test(id)) : effectivePool
-      // version-aware: among all ids matching this pattern, take the newest
-      // version. An EXACT id match wins first, so pattern 'hy4' picks 'hy4'
-      // rather than 'hy4-flash' when the channel offers both.
       const matches = usePool.filter(id => id.toLowerCase().includes(p))
       if (matches.length) {
         const exact = matches.find(id => id.toLowerCase() === p)
         let best = exact || matches[0]
         if (!exact) for (const id of matches) if (versionOf(id) > versionOf(best)) best = id
-        return best
+        if (!ranked.some(c => c.id === best)) ranked.push({ id: best, index })
       }
     }
+    // Cost affects PRIMARY selection too. A task's capability tag narrows the
+    // acceptable model family; then for small/moderate work pick the cheapest
+    // sufficiently capable candidate, using the same normalized per-turn CNY
+    // estimate as the switching policy. Never strip a hard capability here.
+    if (priceSensitive && !['visual', 'drawing', 'realtime', 'long-context'].includes(tag) && ranked.length) {
+      const priced = ranked
+        .map(c => ({ ...c, price: resolvePrice(config, provider, c.id, options?.livePrices) }))
+        .filter(c => c.price)
+        .sort((a, b) => (a.price.perTurn - b.price.perTurn) || (versionOf(b.id) - versionOf(a.id)) || (a.index - b.index))
+      if (priced.length) return priced[0].id
+    }
+    if (ranked.length) return ranked[0].id
     // Last resort: pick the CHEAPEST non-premium model using the bundled price
     // table, so a channel without a real flash tier (e.g. zai has only flashx)
     // doesn't silently route "cheap" work to a premium variant.
@@ -407,8 +434,8 @@ function pickTag(config, classification) {
   switch (classification.domain) {
     case 'coding':
       return classification.difficulty >= 4 ? '@coding-deep' : '@coding-fast'
-    case 'reasoning': return '@reasoning'
-    case 'writing': return '@writing'
+    case 'reasoning': return classification.difficulty <= 3 ? '@reasoning-value' : '@reasoning'
+    case 'writing': return classification.difficulty <= 3 ? '@writing-value' : '@writing'
     case 'tool-heavy': return '@tool'
     default: return '@general'
   }
@@ -426,7 +453,7 @@ function pickTag(config, classification) {
  * Returns undefined on no suitable match so the official default route/parent
  * inheritance kicks in.
  */
-function chooseChildRoute(allowedRoutes, config, targetProvider, tag, availableIds) {
+function chooseChildRoute(allowedRoutes, config, targetProvider, tag, availableIds, options = undefined) {
   let ids = [...(availableIds || [])]
   if (Array.isArray(allowedRoutes)) {
     // When an allowlist is enabled it narrows, never widens, the channel pool.
@@ -440,7 +467,7 @@ function chooseChildRoute(allowedRoutes, config, targetProvider, tag, availableI
   // candidate. Otherwise the child silently inherits `auto-router/<channel>`
   // and the parent classifier/dispatcher runs again, wasting a cascade of
   // nested turns instead of simply doing this subtask.
-  const model = resolveModelInChannel(config, targetProvider, tag, ids)
+  const model = resolveModelInChannel(config, targetProvider, tag, ids, options)
     || resolveModelInChannel(config, targetProvider, config.fallbackModel, ids)
   return model ? { provider: targetProvider, model } : undefined
 }
@@ -468,7 +495,13 @@ function resolvePrice(config, provider, modelId, livePrices) {
     }
   }
   if (!entry) {
-    const bundled = lookupPrice(provider, modelId)
+  // Some catalogs expose the newest DeepSeek through an unversioned alias.
+  // Fall back to the provider's own known 1214 price, never to another
+  // provider's prices or an arbitrary same-family price.
+  const bundled = lookupPrice(provider, modelId)
+    || (DEEPSEEK_FLASH_ALIASES.has(String(modelId).toLowerCase())
+      ? lookupPrice(provider, 'deepseek/deepseek-flash')
+      : null)
     if (bundled) {
       const toCny = bundled.c === 'CNY' ? 1 : config.costEstimate.usdToCny
       entry = { input: bundled.i * toCny, output: bundled.o * toCny, live: false }
@@ -658,7 +691,11 @@ export function apply(ctx, rawConfig) {
     const activations = []
     for (const t of subtasks) {
       const tag = pickTag(config, { domain: t.domain, features: t.features, difficulty: t.difficulty, clarity: 'high' })
-      const agentOptions = chooseChildRoute(allowedRoutes, config, targetProvider, tag, candidatePool)
+      const agentOptions = chooseChildRoute(allowedRoutes, config, targetProvider, tag, candidatePool, {
+        difficulty: t.difficulty,
+        costAware: config.costAware,
+        livePrices: config.priceService ? getLivePrices(ctx) : null,
+      })
       if (!agentOptions) {
         appendRouteLog(config, {
           event: 'dispatch-skip', session: sessionId, channel: targetProvider,
@@ -1042,7 +1079,11 @@ export function apply(ctx, rawConfig) {
             text: currentText.slice(0, 120),
           })
         } else {
-          const ruleModel = resolveModelInChannel(config, targetProvider, tag, candidatePool.length ? candidatePool : availableIds)
+          const ruleModel = resolveModelInChannel(config, targetProvider, tag, candidatePool.length ? candidatePool : availableIds, {
+            difficulty: classification.difficulty,
+            costAware: config.costAware,
+            livePrices,
+          })
           // Drawing quality depends heavily on reasoning effort (Kimi K3 SVG:
           // max 8.06 vs low 5.94). Never downgrade a drawing task to low effort.
           if ((tag === '@drawing' || (classification.features || []).includes('drawing'))

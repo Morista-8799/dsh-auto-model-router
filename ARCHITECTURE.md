@@ -107,6 +107,7 @@
 | 18 | goal 进行中发新人类消息仍被旧 goal 覆盖 / pre-step key 为空 | 反向查找忽略消息顺序；pre-step 只含 claimed 批次 | goal/human 按顺序选最新；从 session.deriveMessages() 补全已提交历史 |
 | 19 | 失败也记 served / MODEL_NOT_FOUND 不重试 | provider 失败是终态 chunk，不是 throw | 识别终态 failure，未产出才允许拉黑换模型；错误/中止直接原样透传 |
 | 20 | 超时丢掉已经完成子任务 / 排除列表没生效 / balanced 标签少 `@` | 只读最终 allSettled；resolveModelInChannel 没看 exclude；spec 格式错误 | 增量保留 observed result；exclude 精准过滤；`@balanced`；空 catalog/空目标字符串显式失败 |
+| 21 | 价高模型总排在候选首位，价格表仅用于换模型；无日期 `deepseek-flash` 被 1017 比掉 | `resolveModelInChannel` 早退首个 pattern；`versionOf` 给裸别名 0 | 难度 1–3 reasoning/writing 走 `-value` 标签，在候选内按每轮估算人民币费用排序；硬能力标签不强行降级；已知 Flash 别名映射 1214，查价走该 provider 自有 1214 行 |
 
 ## 7. DSH API 硬约束清单（查证过的，勿假设）
 
