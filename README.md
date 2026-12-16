@@ -61,6 +61,7 @@ routes:                            # 显式覆盖（可选），大部分情况�
 | `routes[].use` | 能力标签（`@tag`）或具体模型 id |
 | `costAware` / `costEstimate.*` / `priceService` | 成本感知切换（见下） |
 | `retryOnUnavailable` / `maxModelRetries` | 幽灵模型（provider 列出但已下线/无权限）失败时自动换模型重试（默认开，最多 3 次） |
+| `diagnostics` / `diagnosticsKeep` | 诊断日志开关（默认关）；开启后写固定大小滚动日志，默认保留最近 500 条 |
 
 ### 路由设计：不同活交给不同模型（核心）
 
@@ -95,6 +96,21 @@ routes:                            # 显式覆盖（可选），大部分情况�
 - **路由失败**：分类全部失败 → 按 `onClassifyFailure`；目标模型无效 → 报错（不静默降级到便宜模型）。
 - **幽灵模型（provider 列出但已下线）**：某些 key 的"获取全部模型"会带出已下架/无权限的模型名（如小米曾返回 MiMo-V2.5 系）。调用这类模型失败（`MODEL_UNSUPPORTED`/`UNKNOWN_MODEL`/404/400 model not found）时，插件把它加入本会话黑名单，自动换其他候选模型重试（最多 `maxModelRetries` 次）；限流/鉴权/服务端错误不换模型（换了也没用）。黑名单重启后清空，以便 provider 修复列表后能重新探测。
 - **goal 续跑**：对 Auto 会话同样适用——每条请求都重新分类，不会因 goal 而冻结模型。
+
+## 诊断日志（验证路由是否真的切换）
+
+要验证"复杂任务是否真的路由到旗舰、而不是锁在 flash"：把 `diagnostics: true`，发几条不同难度的消息，然后读：
+
+```
+$DSH_HOME/auto-router/route-log.jsonl
+```
+
+每条记录一行 JSON，三种事件：
+- `decision`：分类结果（domain/difficulty/features/effort）+ 标签 + 选中的模型 + 理由
+- `served`：本轮实际用的模型 + effort + 是否重试
+- `retry`：某模型调用失败被换掉（含错误码）
+
+日志是**固定大小滚动文件**（默认最近 500 条 ≈ 30KB），不会随时间膨胀；`diagnostics: false` 时完全不写文件。出问题打开它即可看到"分类器判了什么、选了什么、为什么换模型"。
 
 ## 成本感知切换与价格表（维护者资产）
 

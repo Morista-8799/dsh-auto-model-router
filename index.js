@@ -20,6 +20,11 @@ import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { deadline } from '@deepseek-ai/dsh-timeout'
 import z from '@deepseek-ai/schemastery'
 import { lookupPrice } from './prices.js'
+import { pathToFileURL } from 'node:url'
+
+const fs = process.getBuiltinModule?.('node:fs') || (await import('node:fs')).default
+const nodePath = process.getBuiltinModule?.('node:path') || (await import('node:path')).default
+const nodeOs = process.getBuiltinModule?.('node:os') || (await import('node:os')).default
 
 const SOURCE_KIND = 'dsh-auto-model-router'
 const TIMEOUT_CODE = 'AUTO_ROUTER_CLASSIFIER_TIMEOUT'
@@ -108,6 +113,9 @@ export const Config = z.object({
   // (delisted/stale entries returned by a provider's model list).
   retryOnUnavailable: z.boolean().default(true),
   maxModelRetries: z.number().min(0).max(5).default(3),
+  // Diagnostics: rolling route log (fixed size, default OFF).
+  diagnostics: z.boolean().default(false),
+  diagnosticsKeep: z.number().min(1).max(5000).default(500),
   // Capability tags resolved against the SELECTED channel's live catalog.
   // Keys are tag names; values are ordered id patterns (substring, lowercase).
   // Version-aware: among matches, the highest version suffix wins (1214 > 1017).
@@ -150,6 +158,8 @@ function resolveConfig(raw) {
     priceService: c.priceService !== false,
     retryOnUnavailable: c.retryOnUnavailable !== false,
     maxModelRetries: clampInt(c.maxModelRetries, 0, 5, 3),
+    diagnostics: c.diagnostics === true,
+    diagnosticsKeep: clampInt(c.diagnosticsKeep, 1, 5000, 500),
     tags: { ...DEFAULT_TAGS, ...(c.tags && typeof c.tags === 'object' ? c.tags : {}), ...(c.roles && typeof c.roles === 'object' ? c.roles : {}) },
   }
 }
@@ -384,6 +394,38 @@ function decideWithCost(config, classification, current, target, provider, liveP
   return hard ? target : current.model
 }
 
+/** Locate DSH home (mirrors dsh-agent-names: env -> walk up -> ~/.dsh). */
+function resolveHome() {
+  const fromEnv = process.env.DSH_HOME
+  if (typeof fromEnv === 'string' && fromEnv.length) return fromEnv
+  let dir = ''
+  try { dir = import.meta.dirname } catch { dir = '' }
+  for (let depth = 0; dir && depth < 8; depth++) {
+    try {
+      if (fs.existsSync(nodePath.join(dir, 'profiles')) && fs.existsSync(nodePath.join(dir, 'sessions'))) return dir
+    } catch {}
+    const parent = nodePath.dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return nodePath.join(nodeOs.homedir(), '.dsh')
+}
+
+/** Append one record to a fixed-size rolling route log (rewrites whole file). */
+function appendRouteLog(config, record) {
+  if (!config.diagnostics) return
+  try {
+    const dir = nodePath.join(resolveHome(), 'auto-router')
+    fs.mkdirSync(dir, { recursive: true })
+    const file = nodePath.join(dir, 'route-log.jsonl')
+    let lines = []
+    try { lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) } catch {}
+    lines.push(JSON.stringify({ at: new Date().toISOString(), ...record }))
+    if (lines.length > config.diagnosticsKeep) lines = lines.slice(-config.diagnosticsKeep)
+    fs.writeFileSync(file, lines.join('\n') + '\n', 'utf8')
+  } catch { /* diagnostics must never break routing */ }
+}
+
 /** Read an optional live price snapshot from dsh-cost-meter (soft dependency). */
 function getLivePrices(ctx) {
   try {
@@ -604,6 +646,22 @@ export function apply(ctx, rawConfig) {
       const attempts = ordered.slice(0, maxRetries + 1)
       if (!attempts.length) attempts.push(primaryModel)
 
+      // Diagnostic decision record (one per turn, fixed-size rolling file).
+      appendRouteLog(config, {
+        event: 'decision',
+        session: sessionId,
+        channel: targetProvider,
+        domain: classification?.domain ?? null,
+        difficulty: classification?.difficulty ?? null,
+        clarity: classification?.clarity ?? null,
+        features: classification?.features ?? [],
+        effort: effort ?? null,
+        tag: tagSpec,
+        selected: primaryModel,
+        attempts: attempts.length,
+        reason: classification?.reason ?? null,
+      })
+
       let lastUnavailable
       let modelId
       for (const attemptModel of attempts) {
@@ -652,6 +710,14 @@ export function apply(ctx, rawConfig) {
             state.lastSwitchTurn = state.turn
           }
           state.current = { provider: targetProvider, model: modelId }
+          appendRouteLog(config, {
+            event: 'served',
+            session: sessionId,
+            channel: targetProvider,
+            model: modelId,
+            reasoningEffort: reasoningEffort ?? null,
+            retried: attempts.indexOf(modelId) > 0,
+          })
           return
         } catch (error) {
           const failure = error?.failure || error
@@ -660,6 +726,15 @@ export function apply(ctx, rawConfig) {
             if (!unavailable.has(targetProvider)) unavailable.set(targetProvider, new Set())
             unavailable.get(targetProvider).add(modelId)
             lastUnavailable = failure
+            appendRouteLog(config, {
+              event: 'retry',
+              session: sessionId,
+              channel: targetProvider,
+              failed: modelId,
+              code: failure?.code ?? null,
+              status: failure?.status ?? null,
+              message: String(failure?.message || '').slice(0, 200),
+            })
             continue
           }
           throw error // auth/rate-limit/server/mid-stream errors are not our concern
