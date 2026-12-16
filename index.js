@@ -104,6 +104,10 @@ export const Config = z.object({
   }).default({}),
   // Soft dependency: read live prices from dsh-cost-meter when installed.
   priceService: z.boolean().default(true),
+  // Retry with another catalog model when a listed model is actually unavailable
+  // (delisted/stale entries returned by a provider's model list).
+  retryOnUnavailable: z.boolean().default(true),
+  maxModelRetries: z.number().min(0).max(5).default(3),
   // Capability tags resolved against the SELECTED channel's live catalog.
   // Keys are tag names; values are ordered id patterns (substring, lowercase).
   // Version-aware: among matches, the highest version suffix wins (1214 > 1017).
@@ -144,6 +148,8 @@ function resolveConfig(raw) {
       usdToCny: (typeof c.costEstimate?.usdToCny === 'number' && c.costEstimate.usdToCny > 0) ? c.costEstimate.usdToCny : 7.2,
     },
     priceService: c.priceService !== false,
+    retryOnUnavailable: c.retryOnUnavailable !== false,
+    maxModelRetries: clampInt(c.maxModelRetries, 0, 5, 3),
     tags: { ...DEFAULT_TAGS, ...(c.tags && typeof c.tags === 'object' ? c.tags : {}), ...(c.roles && typeof c.roles === 'object' ? c.roles : {}) },
   }
 }
@@ -398,6 +404,22 @@ export function apply(ctx, rawConfig) {
   // Used only for cost-aware switching; ephemeral (resets on restart), which is
   // fine — a fresh cache after restart makes the first turn's choice moot.
   const sessionState = new Map()
+  // Models that failed as unavailable (delisted/stale catalog entries). Keyed
+  // by provider; ephemeral so a restart can re-probe after the provider fixes
+  // its model list.
+  const unavailable = new Map()
+
+  /** True when a failure means "this model cannot be used" (try another). */
+  const isUnavailable = (failure) => {
+    const code = String(failure?.code || '').toUpperCase()
+    const status = Number(failure?.status)
+    if (['MODEL_UNSUPPORTED', 'UNKNOWN_MODEL', 'MODEL_NOT_FOUND', 'INVALID_MODEL'].includes(code)) return true
+    if (status === 404) return true
+    // 400 with model-naming wording often means a delisted/invalid model name.
+    const msg = String(failure?.message || '').toLowerCase()
+    if (status === 400 && /model|not found|does not exist|unavailable|deprecated|invalid model/.test(msg)) return true
+    return false
+  }
 
   class AutoRouterAdapter extends LlmAdapter {
     providerInfo(provider) {
@@ -526,19 +548,24 @@ export function apply(ctx, rawConfig) {
         availableIds = (offered || []).map(m => m.id)
       } catch { /* fall through: resolveModelInChannel handles empty list */ }
 
+      // Exclude models already found unavailable this session (delisted/stale
+      // entries a provider still lists). Ephemeral: a restart re-probes them.
+      const blocked = unavailable.get(targetProvider) || new Set()
+      const candidatePool = availableIds.filter(id => !blocked.has(id))
+
       const classification = await (async () => {
         let result
-        for await (const value of this.classify(options.messages, options.signal, targetProvider, availableIds)) {
+        for await (const value of this.classify(options.messages, options.signal, targetProvider, candidatePool)) {
           result = value
         }
         return result
       })()
 
-      let modelId
       let effort
+      let primaryModel
       if (classification) {
         const tag = pickTag(config, classification)
-        const ruleModel = resolveModelInChannel(config, targetProvider, tag, availableIds)
+        const ruleModel = resolveModelInChannel(config, targetProvider, tag, candidatePool.length ? candidatePool : availableIds)
         effort = classification.effort
         // Drawing quality depends heavily on reasoning effort (Kimi K3 SVG:
         // max 8.06 vs low 5.94). Never downgrade a drawing task to low effort.
@@ -546,60 +573,99 @@ export function apply(ctx, rawConfig) {
             && (!effort || effort === 'low')) {
           effort = 'max'
         }
-        modelId = decideWithCost(config, classification, state.current, { provider: targetProvider, model: ruleModel }, targetProvider, livePrices, state)
+        primaryModel = decideWithCost(config, classification, state.current, { provider: targetProvider, model: ruleModel }, targetProvider, livePrices, state)
       } else {
         if (config.onClassifyFailure === 'error') {
           throw new Error('dsh-auto-model-router: classification failed')
         }
-        modelId = resolveModelInChannel(config, targetProvider, config.fallbackModel, availableIds)
+        primaryModel = resolveModelInChannel(config, targetProvider, config.fallbackModel, availableIds)
       }
-      // remember the real model we actually used this turn, and mark a switch
-      if (!state.current || state.current.model !== modelId || state.current.provider !== targetProvider) {
-        state.lastSwitchTurn = state.turn
-      }
-      state.current = { provider: targetProvider, model: modelId }
 
-      // Honor only efforts the target model declares. If the requested effort
-      // is unsupported, fall back to the highest effort the model does declare
-      // (important for drawing tasks where we force 'max' but a model may only
-      // offer high/medium).
-      let reasoningEffort
-      if (effort) {
-        try {
-          const info = await ctx.llm.resolveModelInfo(targetProvider, modelId, options.signal)
-          const efforts = (info?.reasoning?.efforts || []).map(e => String(e.id))
-          if (efforts.includes(effort)) reasoningEffort = effort
-          else {
-            const rank = { low: 0, medium: 1, high: 2, max: 3 }
-            const sorted = [...efforts].sort((a, b) => (rank[b] ?? 1) - (rank[a] ?? 1))
-            if (sorted.length) reasoningEffort = sorted[0]
+      // Build retry candidates: chosen model first, then the tag's other
+      // catalog models. This handles providers whose model list includes
+      // delisted/stale models that fail on call.
+      const tagSpec = classification ? pickTag(config, classification) : '@flash'
+      const ordered = []
+      // primary + tag candidates, all restricted to the channel's offer list
+      const orderedBase = [primaryModel]
+      const tagCandidates = []
+      if (tagSpec.startsWith('@')) {
+        const patterns = config.tags[tagSpec.slice(1)] || []
+        for (const pattern of patterns) {
+          for (const id of candidatePool) {
+            if (id.toLowerCase().includes(pattern.toLowerCase()) && !tagCandidates.includes(id)) tagCandidates.push(id)
           }
-        } catch { /* omit effort if capability cannot be resolved */ }
+        }
       }
-
-      // Identity: append a runtime fact naming the ACTUAL model serving this
-      // request, so "what model are you" is answered truthfully. This mirrors
-      // dsh-agent-names' approach (append context, never rewrite persona):
-      // DSH's fixed opener and the persona {{model}} variable stay untouched;
-      // we only add one short line at the end of THIS request's system text.
-      // The classifier system lives only inside classify(), so nothing leaks.
-      const identityLine = `Runtime fact: the model actually serving this request is "${modelId}" on provider "${targetProvider}". If asked which model you are, identify yourself with that exact name (do not substitute a family name like "DeepSeek").`
-      const realSystem = typeof options.system === 'string' && options.system.length
-        ? `${options.system}\n\n${identityLine}`
-        : identityLine
-
-      const realOptions = {
-        ...options,
-        provider: targetProvider,
-        model: modelId,
-        system: realSystem,
-        ...reasoningEffort ? { reasoningEffort } : {},
+      for (const m of [...orderedBase, ...tagCandidates, ...candidatePool]) {
+        if (m && !ordered.includes(m) && candidatePool.includes(m)) ordered.push(m)
       }
+      const maxRetries = config.retryOnUnavailable ? config.maxModelRetries : 0
+      const attempts = ordered.slice(0, maxRetries + 1)
+      if (!attempts.length) attempts.push(primaryModel)
 
-      for await (const chunk of ctx.llm.stream(realOptions)) {
-        if (options.signal?.aborted) break
-        yield chunk
+      let lastUnavailable
+      let modelId
+      for (const attemptModel of attempts) {
+        modelId = attemptModel
+
+        // Honor only efforts the target model declares; fall back to its
+        // highest declared effort when the requested one is unsupported.
+        let reasoningEffort
+        if (effort) {
+          try {
+            const info = await ctx.llm.resolveModelInfo(targetProvider, modelId, options.signal)
+            const efforts = (info?.reasoning?.efforts || []).map(e => String(e.id))
+            if (efforts.includes(effort)) reasoningEffort = effort
+            else {
+              const rank = { low: 0, medium: 1, high: 2, max: 3 }
+              const sorted = [...efforts].sort((a, b) => (rank[b] ?? 1) - (rank[a] ?? 1))
+              if (sorted.length) reasoningEffort = sorted[0]
+            }
+          } catch { /* omit effort if capability cannot be resolved */ }
+        }
+
+        // Identity fact: names the model ACTUALLY serving this request. Mirrors
+        // dsh-agent-names (append runtime text, never rewrite persona); DSH's
+        // fixed opener and {{model}} variable stay untouched.
+        const identityLine = `Runtime fact: the model actually serving this request is "${modelId}" on provider "${targetProvider}". If asked which model you are, identify yourself with that exact name (do not substitute a family name like "DeepSeek").`
+        const realSystem = typeof options.system === 'string' && options.system.length
+          ? `${options.system}\n\n${identityLine}`
+          : identityLine
+        const realOptions = {
+          ...options,
+          provider: targetProvider,
+          model: modelId,
+          system: realSystem,
+          ...reasoningEffort ? { reasoningEffort } : {},
+        }
+
+        let produced = false
+        try {
+          for await (const chunk of ctx.llm.stream(realOptions)) {
+            if (options.signal?.aborted) break
+            produced = true
+            yield chunk
+          }
+          // success: remember the model that actually worked
+          if (!state.current || state.current.model !== modelId || state.current.provider !== targetProvider) {
+            state.lastSwitchTurn = state.turn
+          }
+          state.current = { provider: targetProvider, model: modelId }
+          return
+        } catch (error) {
+          const failure = error?.failure || error
+          if (!produced && isUnavailable(failure)) {
+            // stale/delisted model: blacklist it for this provider and retry
+            if (!unavailable.has(targetProvider)) unavailable.set(targetProvider, new Set())
+            unavailable.get(targetProvider).add(modelId)
+            lastUnavailable = failure
+            continue
+          }
+          throw error // auth/rate-limit/server/mid-stream errors are not our concern
+        }
       }
+      throw new Error(`dsh-auto-model-router: no available model on ${targetProvider} (last: ${lastUnavailable?.message || 'unknown'})`)
     }
   }
 
