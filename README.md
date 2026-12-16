@@ -60,9 +60,20 @@ routes:
 | `priceService` | `true` 时若检测到 dsh-cost-meter 则优先读它的实时价格（软依赖，没装也能跑） |
 | `routes[].when.domain` | `coding|reasoning|writing|general|tool-heavy` |
 | `routes[].when.difficulty` | 闭区间 `[min, max]`，1–5 |
-| `routes[].use` | **模型 id 字符串**，必须是所选通道 provider 内的真实模型 |
+| `routes[].use` | **角色**（`@flash`/`@balanced`/`@pro`）或具体模型 id；角色按所选通道实际提供的模型解析 |
+| `roles` | 每个角色对应的模型 id 匹配模式（按优先级），用于在通道内选模型 |
 
 规则按顺序匹配，第一条命中即用；都不中则 `fallbackModel`。`reasoningEffort` 由分类器输出，仅当目标模型声明支持时才设置。
+
+### 按通道自适应（重要）
+
+`use` 用 `@flash`/`@balanced`/`@pro` 角色时，插件会先 `ctx.llm.listModels(所选通道)` 读出该通道**实际提供**的模型，再按 `roles` 里的模式选第一个匹配的。这解决了"通道模型集不同"的问题：
+
+- **silicon-flow 没有 hy4-flash** → `@flash` 解析到 `deepseek-ai/DeepSeek-V4.1-Flash`（该通道的 DeepSeek-flash）
+- **xiaomi 官方通道只有 MiMo 系** → `@flash` → `mimo-v2.6-flash`（做分类与低难度），`@pro` → `mimo-v2.6-pro`（做高难度）
+- 写死的具体 id 若在该通道不存在，也会回退到 `@flash`，不会再报 "no configured model"。
+
+分类器同理：若配置的分类器候选都不在所选通道，会追加一个该通道的 `@flash` 模型作为兜底。
 
 ## 模型 id 与调用参数
 

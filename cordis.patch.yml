@@ -26,26 +26,32 @@
           outputTokens: 2000
           usdToCny: 7.2
         priceService: true
+        # 角色（@flash/@balanced/@pro）按所选通道实际提供的模型解析，
+        # 不再写死模型 id——silicon-flow 没有 hy4-flash、xiaomi 只有 MiMo 系也能用。
+        roles:
+          flash: [deepseek-v4.1-flash, deepseek/deepseek-flash, glm-5.3-flash, mimo-v2.6-flash, hy4-flash, minimax-m3.1-flash, flash]
+          balanced: [deepseek-v4.1-flash, deepseek/deepseek-flash, glm-5.4, glm-5.3, mimo-v2.6-pro, hy4, minimax-m4]
+          pro: [deepseek-v4-pro, deepseek/deepseek-v4-pro, glm-5.4, mimo-v2.6-pro, hy4, minimax-m4, pro]
         routes:
           - when: { domain: coding, difficulty: [1, 2] }
-            use: hy4-flash
+            use: '@flash'
           - when: { domain: coding, difficulty: [3, 3] }
-            use: deepseek/deepseek-flash
+            use: '@balanced'
           - when: { domain: coding, difficulty: [4, 5] }
-            use: hy4
+            use: '@pro'
           - when: { domain: reasoning, difficulty: [1, 2] }
-            use: hy4-flash
+            use: '@flash'
           - when: { domain: reasoning, difficulty: [3, 5] }
-            use: deepseek/deepseek-flash
+            use: '@balanced'
           - when: { domain: writing, difficulty: [1, 2] }
-            use: hy4-flash
+            use: '@flash'
           - when: { domain: writing, difficulty: [3, 5] }
-            use: minimax-m3.1-flash
+            use: '@balanced'
           - when: { domain: general, difficulty: [1, 2] }
-            use: hy4-flash
+            use: '@flash'
           - when: { domain: general, difficulty: [3, 5] }
-            use: deepseek/deepseek-flash
+            use: '@balanced'
           - when: { domain: tool-heavy, difficulty: [1, 3] }
-            use: deepseek/deepseek-flash
+            use: '@balanced'
           - when: { domain: tool-heavy, difficulty: [4, 5] }
-            use: hy4
+            use: '@pro'

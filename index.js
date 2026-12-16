@@ -70,6 +70,15 @@ export const Config = z.object({
   }).default({}),
   // Soft dependency: read live prices from dsh-cost-meter when installed.
   priceService: z.boolean().default(true),
+  // Model roles resolved against the SELECTED channel's live catalog. Keys are
+  // role names; values are ordered id patterns (substring, case-insensitive).
+  // First pattern matching a model the channel actually offers wins. Add '@'
+  // prefix in route `use` to reference a role, e.g. use: '@flash'.
+  roles: z.record(z.string(), z.array(z.string())).default({
+    flash: ['deepseek-v4.1-flash', 'deepseek-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'flash'],
+    balanced: ['deepseek-v4.1-flash', 'glm-5.4', 'glm-5.3', 'mimo-v2.6-pro', 'hy4', 'minimax-m4'],
+    pro: ['deepseek-v4-pro', 'glm-5.4', 'mimo-v2.6-pro', 'hy4', 'minimax-m4', 'pro'],
+  }),
 })
 
 function clampInt(value, min, max, fallback) {
@@ -102,7 +111,44 @@ function resolveConfig(raw) {
       usdToCny: (typeof c.costEstimate?.usdToCny === 'number' && c.costEstimate.usdToCny > 0) ? c.costEstimate.usdToCny : 7.2,
     },
     priceService: c.priceService !== false,
+    roles: (c.roles && typeof c.roles === 'object')
+      ? c.roles
+      : {
+          flash: ['deepseek-v4.1-flash', 'deepseek-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'flash'],
+          balanced: ['deepseek-v4.1-flash', 'glm-5.4', 'glm-5.3', 'mimo-v2.6-pro', 'hy4', 'minimax-m4'],
+          pro: ['deepseek-v4-pro', 'glm-5.4', 'mimo-v2.6-pro', 'hy4', 'minimax-m4', 'pro'],
+        },
   }
+}
+
+/**
+ * Resolve a model spec against the models a channel ACTUALLY offers.
+ * - '@role' -> first catalog id matching that role's ordered patterns.
+ * - concrete id -> itself when offered, else fall back to '@flash'.
+ * Returns null only when the channel has no usable model at all.
+ */
+function resolveModelInChannel(config, provider, spec, availableIds) {
+  const ids = availableIds.map(id => String(id))
+  if (!ids.length) return null
+  const pickRole = (role) => {
+    const patterns = config.roles[role] || []
+    for (const pattern of patterns) {
+      const p = pattern.toLowerCase()
+      const hit = ids.find(id => id.toLowerCase().includes(p))
+      if (hit) return hit
+    }
+    return ids[0] // last resort: the channel's first model
+  }
+  if (typeof spec === 'string' && spec.startsWith('@')) {
+    return pickRole(spec.slice(1))
+  }
+  if (typeof spec === 'string' && spec.length) {
+    // exact or suffix-insensitive match
+    const hit = ids.find(id => id === spec || id.toLowerCase() === spec.toLowerCase())
+      || ids.find(id => id.toLowerCase().endsWith(spec.toLowerCase()))
+    return hit || pickRole('flash')
+  }
+  return pickRole('flash')
 }
 
 function classifierSystemPrompt() {
@@ -319,8 +365,17 @@ export function apply(ctx, rawConfig) {
       return info
     }
 
-    async *classify(messages, signal) {
-      for (const candidate of config.classifier.candidates) {
+    async *classify(messages, signal, targetProvider, targetAvailable) {
+      // Build candidate list: configured ones first, then a channel-local flash
+      // fallback so a channel with only its own models (e.g. xiaomi) still works.
+      const candidates = [...config.classifier.candidates]
+      if (targetProvider && targetAvailable?.length) {
+        const localFlash = resolveModelInChannel(config, targetProvider, '@flash', targetAvailable)
+        if (localFlash && !candidates.some(c => c.provider === targetProvider && c.model === localFlash)) {
+          candidates.push({ provider: targetProvider, model: localFlash })
+        }
+      }
+      for (const candidate of candidates) {
         try {
           using d = deadline(signal, config.classifier.timeoutMs, TIMEOUT_CODE)
           const call = await ctx.llm.prepareCall({
@@ -370,9 +425,18 @@ export function apply(ctx, rawConfig) {
       state.turn += 1
       const livePrices = config.priceService ? getLivePrices(ctx) : null
 
+      // Read what the SELECTED channel actually offers. This is the key fix for
+      // channels with a restricted model set (xiaomi -> only MiMo; silicon-flow
+      // -> no hy4-flash): never send a model id the channel doesn't have.
+      let availableIds = []
+      try {
+        const offered = await ctx.llm.listModels(targetProvider)
+        availableIds = (offered || []).map(m => m.id)
+      } catch { /* fall through: resolveModelInChannel handles empty list */ }
+
       const classification = await (async () => {
         let result
-        for await (const value of this.classify(options.messages, options.signal)) {
+        for await (const value of this.classify(options.messages, options.signal, targetProvider, availableIds)) {
           result = value
         }
         return result
@@ -381,14 +445,15 @@ export function apply(ctx, rawConfig) {
       let modelId
       let effort
       if (classification) {
-        const ruleModel = pickModel(config, classification, targetProvider)
+        const rawSpec = pickModel(config, classification, targetProvider)
+        const ruleModel = resolveModelInChannel(config, targetProvider, rawSpec, availableIds)
         effort = classification.effort
         modelId = decideWithCost(config, classification, state.current, { provider: targetProvider, model: ruleModel }, targetProvider, livePrices, state)
       } else {
         if (config.onClassifyFailure === 'error') {
           throw new Error('dsh-auto-model-router: classification failed')
         }
-        modelId = config.fallbackModel
+        modelId = resolveModelInChannel(config, targetProvider, config.fallbackModel, availableIds)
       }
       // remember the real model we actually used this turn, and mark a switch
       if (!state.current || state.current.model !== modelId || state.current.provider !== targetProvider) {
