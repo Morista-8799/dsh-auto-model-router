@@ -41,8 +41,8 @@
 11. **承接上文的短指令**：分类器输入附最近几条**真正用户消息**的摘要；`clarity=low` + 短 + 非高难度 → `follow-up` 沿用上一轮真实模型（语义正确 + 护缓存）。
 12. **能力特性标签压过成本逻辑，但只限"生成类"轮次**：分类器输出 `generative` 显式字段（"本轮是否要新建/生成内容"），插件只读该字段，**不做关键词匹配**（用户明确反对关键词命中，判断必须交给分类器）。
 13. **只认真正的用户消息**：`buildInput` 筛选 `source.kind === 'user' && !source.form`。DSH 注入的 `skill-catalog`(catalog)、`agent-instructions`(instructions)、`runtime-context`/`time-context`(snapshot) 一律排除——它们曾导致第一轮把 skill 目录当任务、误判 `general/1` 用最便宜模型画图标。
-14. **诊断日志**：固定 500 条滚动文件，**默认开**（用户："方便调试，500 条限额不会大"）。事件：`enter/decision/served/aux/retry/serve-error/follow-up/capability-override/classify-error/classify-unparseable/classify-empty/classify-aborted/classify-throw`。
-15. **待办主线：方案 2 编排层**（见 §8）。动机原话："有人许愿式编程"——一条消息含多种子任务，应自动拆给不同模型。
+14. **诊断日志**：固定 500 条滚动文件，**默认开**（用户："方便调试，500 条限额不会大"）。事件：`enter/decision/served/aux/retry/serve-error/follow-up/capability-override/classify-error/classify-unparseable/classify-empty/classify-aborted/classify-throw/dispatch/dispatch-error/orchestration-done/orchestration-timeout/classify-cached`。
+15. **方案 2 编排层已实现**（见 §8）。动机原话："有人许愿式编程"——一条消息含多种子任务，应自动拆给不同模型。**用户已批准改架构**（2026-12-16）。
 16. 用户环境规则：工作区文件洁癖、临时文件放 `.tmp` 并清理、文件只退休不删、及时 git commit、改动删信息要另处记下、本机有 RapidOCR 省 token。
 
 ## 3. 运行机制（当前实现，逐步核对用）
@@ -110,26 +110,30 @@
 - 会话日志 assistant `source` 记 `auto-router/<通道>`，不记真实模型；真实模型看 route-log `served` 或 identity 提示行。
 - `runtime-context`/`skill-catalog`/`agent-instructions`/`time-context` 注入的 user 消息分别带 `form: snapshot/catalog/instructions/snapshot`，`kind` 各异；真正用户输入 `kind:'user'` 且无 `form`。
 
-## 8. 待办：方案 2 编排层（用户已确认"需要"）
+## 8. 方案 2 编排层（已实现，待真机验证）
 
 动机：**"有人许愿式编程"**——一条消息含简单编程/复杂编程/绘图/写作/多模态读取，应自动拆给不同模型。
 
-### 8.1 架构清单（分层，逐项确认后再写代码）
+### 8.1 架构清单（实现状态）
 
-1. **触发点**：新增**会话层扩展点**（`agent/inbox/inserted` 或 `agent/pre-step`），**不在 adapter `stream()` 里**。
-2. **分类器 schema 扩展**：输出加 `subtasks: [{ label, domain, features, difficulty }]`；单任务时为空数组（保持现有行为完全不变）。
-3. **拆分决策**：`subtasks.length > 1` 才编排；要定义"什么算可拆"（独立可并行、结果可汇总）。
-4. **子 agent 启动**：`ctx.subagents.startActivation()`，每个带 `agentOptions`（`pickTag` → `resolveModelInChannel` 选出的模型），经 `llm.resolveCallConfig` 校验；不受 `subagentModelSelection` allowlist 限制，README 要说明。
-5. **结果回灌**：completion notice → 父 inbox → 模型汇总；决定 `delivery` 策略。
-6. **主请求怎么办**：拆派时主请求是照发、发轻量回复、还是用 `agent/pre-step` 拒绝 + `followup` 注入？**待定**（DSH 没有干净的"不调模型直接结束一轮"接口）。
-7. **降级**：分类失败/部分子任务失败不能拖垮整轮；子 agent 失败沿用现有 `isUnavailable`/换候选思路。
-8. **成本与缓存**：N 个子 agent = N 份独立上下文，缓存不共享，成本明显上升；要用价格表估算并设上限/开关。
-9. **goal / 委派深度 / 取消 / 凭据**：复用 `SubagentActivationSpec` 原生机制；与现有 goal 续跑规则不冲突。
-10. **诊断日志**：新增 `dispatch`/`subtask-done` 等事件；500 条限额不变。
-11. **配置**：新增 `orchestration{enabled, maxSubagents, ...}` 字段，写进 README。
-12. **与现有决策的兼容**：§2 全部条目仍成立（尤其"每轮重新分类""能力标签""身份真实""严格失败""按通道自适应"）。
+1. **触发点**：`agent/created` → `agent.ctx.on('agent/pre-step', waterfall)`。**关键理由**（子 agent 调研查证）：pre-step 是 await 的 waterfall、`payload.agent` 即 parent、`payload.signal` 即 turn signal，且能改写 `decision.messages` 在 `buildRequest` 之前落成 user/message 作为本轮输入；adapter `stream()` 的 loop-built request 是 deep-frozen，**禁止改写**。
+2. **分类器 schema 扩展**：输出加 `subtasks: [{label,domain,features,difficulty,prompt}]`（`prompt` 自包含）；单任务时 `[]`。
+3. **拆分决策**：`subtasks.length >= minSubtasks`（默认 2）且 `orchestration.enabled`。
+4. **子 agent 启动**：`ctx.subagents.startActivation({ provider:'spawn', label, parent, prompt, agentOptions:{provider,model}, delivery:'caller', signal })`；模型经 `pickTag` → `resolveModelInChannel`。**`startActivation` 不经 `subagentModelSelection` allowlist**（manager 只 `llm.resolveCallConfig` 校验），插件完全控制。
+5. **结果回灌**：`delivery:'caller'` 不发 settlement notice；插件 `await Promise.allSettled(act.result)`，聚合文本后追加一条 user message 到 `decision.messages`，由主模型汇总。
+6. **主请求**：照常发（adapter 转发），但本轮 messages 已含聚合结果 → 主模型做汇总。分类结果由 pre-step 缓存（`state.pending` + `currentTurnKey`(消息 id)），adapter `stream()` 读缓存不重复分类；缓存未命中则自己分类兜底。
+7. **降级**：启动失败/超时/无 parent → 记日志、dispose 已启动的、`return null` → 正常单模型路径；不拖垮整轮。
+8. **成本与缓存**：N 个子 agent 独立上下文、缓存不共享；`maxSubagents` 默认 4、`timeoutMs` 默认 180s，可关 `enabled`。
+9. **goal / 委派深度 / 取消**：复用 `SubagentActivationSpec` 原生 `assertSubagentMaxDepth`/signal/dispose。
+10. **诊断日志**：`dispatch`/`dispatch-error`/`orchestration-done`/`orchestration-timeout`/`classify-cached`，`decision` 加 `subtasks`/`orchestrated` 字段。
+11. **配置**：`orchestration{enabled,provider,maxSubagents,minSubtasks,timeoutMs}`，已写进 patch 与 README。
+12. **与现有决策兼容**：§2 全部条目仍成立。
 
-### 8.2 前置验证（写代码前）
+### 8.2 真机验证（下一步）
+
+- 混合任务测试 prompt（省钱版：只出分派计划、不执行）；看日志 `decision.subtasks`/`orchestrated`、`dispatch` 各子 agent 的 `model`、`orchestration-done`。
+- 注意：编排会真的起子 agent 跑任务，测试时让子任务尽量轻。
+- `agent/pre-step` 里 `await adapter.classify()` 是 LLM 调用，会阻塞 waterfall（可接受，waterfall 本就 await）；编排时可能等数分钟，靠 `timeoutMs` 兜底。
 
 - 跑混合任务测试 prompt（省钱版：只出分派计划、不执行），确认当前"单一分类"现状，日志应是一条 `decision` + 一个 `tag` + 一个 `selected`。
 - 确认 `agent/pre-step`/`agent/inbox/inserted` 在**虚拟 adapter 场景下**能否安全驱动子 agent（只读查证，不改 profile）。

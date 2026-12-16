@@ -122,6 +122,15 @@ export const Config = z.object({
   // Diagnostics: rolling route log (fixed size, default OFF).
   diagnostics: z.boolean().default(true),
   diagnosticsKeep: z.number().min(1).max(5000).default(500),
+  // Orchestration: split a multi-deliverable request into child agents, each
+  // with its own model chosen by capability tag.
+  orchestration: z.object({
+    enabled: z.boolean().default(true),
+    provider: z.string().default('spawn'),
+    maxSubagents: z.number().min(1).max(8).default(4),
+    minSubtasks: z.number().min(2).max(8).default(2),
+    timeoutMs: z.number().min(1000).max(600000).default(180000),
+  }).default({}),
   // Capability tags resolved against the SELECTED channel's live catalog.
   // Keys are tag names; values are ordered id patterns (substring, lowercase).
   // Version-aware: among matches, the highest version suffix wins (1214 > 1017).
@@ -170,6 +179,13 @@ function resolveConfig(raw) {
     maxModelRetries: clampInt(c.maxModelRetries, 0, 5, 3),
     diagnostics: c.diagnostics !== false,
     diagnosticsKeep: clampInt(c.diagnosticsKeep, 1, 5000, 500),
+    orchestration: {
+      enabled: c.orchestration?.enabled !== false,
+      provider: c.orchestration?.provider || 'spawn',
+      maxSubagents: clampInt(c.orchestration?.maxSubagents, 1, 8, 4),
+      minSubtasks: clampInt(c.orchestration?.minSubtasks, 2, 8, 2),
+      timeoutMs: clampInt(c.orchestration?.timeoutMs, 1000, 600000, 180000),
+    },
     tags: { ...DEFAULT_TAGS, ...(c.tags && typeof c.tags === 'object' ? c.tags : {}), ...(c.roles && typeof c.roles === 'object' ? c.roles : {}) },
   }
 }
@@ -242,11 +258,12 @@ function resolveModelInChannel(config, provider, spec, availableIds) {
 function classifierSystemPrompt() {
   return [
     'Reply with ONE JSON object only. No thinking, no prose, no fences. Output the JSON as your first token.',
-    '{"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1-5,"clarity":"high|medium|low","effort":"low|high|max","features":[],"generative":false,"reason":"short"}',
+    '{"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1-5,"clarity":"high|medium|low","effort":"low|high|max","features":[],"generative":false,"subtasks":[],"reason":"short"}',
     'difficulty: 1-2 trivial, 3 moderate, 4-5 hard/long-horizon. clarity low = vague pronouns depending on earlier turns.',
     'effort: low trivial/vague, high moderate, max hard architecture/deep reasoning.',
     'generative: true ONLY if this turn asks to CREATE new drawing/code content NOW; false for saving/writing/moving an already-specified artifact, quoting prior constraints, or referring to previous work.',
     `features (0+ of ${FEATURES.join(', ')}): image=understand an attached image; drawing=CREATE A NEW SVG/UI/chart/icon by writing code NOW (NOT drawing: saving/writing/moving an already-specified SVG, quoting constraints, or referring to a previous drawing); long-context=large docs; realtime=fast interactive; cheap=bulk/offline.`,
+    `subtasks: if the request contains MULTIPLE independent deliverables that would benefit from different models, list each as {"label":"short","domain":"${DOMAINS.join('|')}","features":[],"difficulty":1-5,"prompt":"SELF-CONTAINED instruction for a child agent that has NO access to this conversation"}. Otherwise []. A single task => [].`,
     'Judge ONLY the supplied task text. Do not answer it.',
   ].join('\n')
 }
@@ -302,6 +319,18 @@ function parseOutput(text) {
   const features = Array.isArray(obj.features)
     ? obj.features.filter(f => FEATURES.includes(f))
     : []
+  const subtasks = Array.isArray(obj.subtasks)
+    ? obj.subtasks
+      .filter(s => s && typeof s.prompt === 'string' && s.prompt.trim().length > 0 && DOMAINS.includes(s.domain))
+      .slice(0, 8)
+      .map(s => ({
+        label: String(s.label || s.domain).slice(0, 60),
+        domain: s.domain,
+        features: Array.isArray(s.features) ? s.features.filter(f => FEATURES.includes(f)) : [],
+        difficulty: clampInt(s.difficulty, 1, 5, 3),
+        prompt: String(s.prompt).slice(0, 4000),
+      }))
+    : []
   return {
     domain: obj.domain,
     difficulty,
@@ -309,6 +338,7 @@ function parseOutput(text) {
     effort: EFFORTS.includes(obj.effort) ? obj.effort : undefined,
     features,
     generative: obj.generative === true,
+    subtasks,
     reason: typeof obj.reason === 'string' ? obj.reason.slice(0, 200) : '',
   }
 }
@@ -511,6 +541,88 @@ export function apply(ctx, rawConfig) {
     if (/not authorized to access model|无权访问模型|access model .* not authorized|403002|403004/i.test(msg)) return true
     if (status === 403 && /model|api key|permission/i.test(lower)) return true
     return false
+  }
+
+  /** Stable identity of the current user turn, shared between pre-step and
+   *  the adapter stream so classification runs only ONCE per turn. */
+  const currentTurnKey = (messages) => {
+    const list = Array.isArray(messages) ? messages : []
+    const m = [...list].reverse().find(x =>
+      x?.role === 'user' && x?.source?.kind === 'user' && !x?.source?.form,
+    )
+    return m?.id ?? null
+  }
+
+  /**
+   * Start one child agent per subtask, each with its own model (chosen by
+   * capability tag), await their results, and return aggregated text.
+   * `delivery:'caller'` means no settlement notice to the parent; the caller
+   * injects the aggregate into the current turn via agent/pre-step.
+   * Returns null on any failure so the caller falls back to single-model routing.
+   */
+  const runOrchestration = async (parent, signal, targetProvider, candidatePool, subtasks, sessionId) => {
+    const subagents = ctx.get('subagents')
+    if (!subagents || !parent || !Array.isArray(subtasks) || !subtasks.length) return null
+    const tasks = subtasks.slice(0, config.orchestration.maxSubagents)
+    const activations = []
+    for (const t of tasks) {
+      const tag = pickTag(config, { domain: t.domain, features: t.features, difficulty: t.difficulty, clarity: 'high' })
+      const model = resolveModelInChannel(config, targetProvider, tag, candidatePool)
+      if (!model) continue
+      try {
+        const act = await subagents.startActivation({
+          provider: config.orchestration.provider,
+          label: t.label || t.domain,
+          parent,
+          prompt: [{ type: 'text', text: t.prompt }],
+          agentOptions: { provider: targetProvider, model },
+          delivery: 'caller',
+          signal,
+        })
+        activations.push({ act, t, model })
+        appendRouteLog(config, {
+          event: 'dispatch', session: sessionId, channel: targetProvider,
+          label: t.label, tag, model, childId: act.childId,
+        })
+      } catch (error) {
+        appendRouteLog(config, {
+          event: 'dispatch-error', session: sessionId, channel: targetProvider,
+          label: t.label, model, message: String(error?.message || error).slice(0, 200),
+        })
+      }
+    }
+    if (!activations.length) return null
+
+    let timer
+    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), config.orchestration.timeoutMs) })
+    let settled
+    try {
+      settled = await Promise.race([
+        Promise.allSettled(activations.map(a => a.act.result)),
+        timeout,
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+    if (settled === 'timeout') {
+      appendRouteLog(config, { event: 'orchestration-timeout', session: sessionId, count: activations.length })
+    }
+    for (const { act } of activations) {
+      try { await act.dispose() } catch { /* cleanup must not fail the turn */ }
+    }
+    const parts = activations.map((a, i) => {
+      const r = settled === 'timeout' ? null : settled[i]
+      if (!r || r.status === 'rejected') return `### ${a.t.label || a.t.domain} [${a.model}]\n(子任务未完成或失败)`
+      const result = r.value
+      const text = extractTextContent(result?.output || [], { separator: '\n' })
+      const note = result?.stopReason && result.stopReason !== 'completed' ? ` (${result.stopReason})` : ''
+      return `### ${a.t.label || a.t.domain} [${a.model}]${note}\n${text || '(无输出)'}`
+    })
+    appendRouteLog(config, {
+      event: 'orchestration-done', session: sessionId, channel: targetProvider,
+      count: activations.length,
+    })
+    return parts.join('\n\n')
   }
 
   class AutoRouterAdapter extends LlmAdapter {
@@ -753,16 +865,26 @@ export function apply(ctx, rawConfig) {
       const candidatePool = availableIds.filter(id => !blocked.has(id))
 
       let classification
-      try {
-        classification = await this.classify(options.messages, options.signal, targetProvider, candidatePool)
-      } catch (error) {
-        appendRouteLog(config, {
-          event: 'classify-throw',
-          session: sessionId,
-          channel: targetProvider,
-          error: String(error?.stack || error?.message || error).slice(0, 500),
-        })
-        throw error
+      const cached = state.pending
+      const turnKey = currentTurnKey(options.messages)
+      if (cached && cached.targetProvider === targetProvider && cached.key !== null && cached.key === turnKey) {
+        classification = cached.classification
+        state.pending = undefined
+        appendRouteLog(config, { event: 'classify-cached', session: sessionId, channel: targetProvider })
+      }
+      if (classification === undefined) {
+        // No pre-step cache (aux-style or cache miss): classify here as fallback.
+        try {
+          classification = await this.classify(options.messages, options.signal, targetProvider, candidatePool)
+        } catch (error) {
+          appendRouteLog(config, {
+            event: 'classify-throw',
+            session: sessionId,
+            channel: targetProvider,
+            error: String(error?.stack || error?.message || error).slice(0, 500),
+          })
+          throw error
+        }
       }
 
       // A short context-dependent instruction ("retry", "继续", "改一下") is
@@ -843,6 +965,9 @@ export function apply(ctx, rawConfig) {
         tag: tagSpec,
         selected: primaryModel,
         attempts: attempts.length,
+        subtasks: classification?.subtasks?.length ?? 0,
+        orchestrated: !!(config.orchestration.enabled
+          && (classification?.subtasks?.length ?? 0) >= config.orchestration.minSubtasks),
         reason: classification?.reason ?? null,
       })
 
@@ -938,6 +1063,76 @@ export function apply(ctx, rawConfig) {
     }
   }
 
-  const handle = ctx.llm.registerAdapter([SELF_PROVIDER], new AutoRouterAdapter())
+  const adapter = new AutoRouterAdapter()
+  const handle = ctx.llm.registerAdapter([SELF_PROVIDER], adapter)
   ctx.effect(() => () => handle(), 'auto-router.adapter()')
+
+  // Orchestration lives in the agent/pre-step waterfall: it is awaited, has the
+  // live parent Agent, and can rewrite messages BEFORE buildRequest. The
+  // classifier result is cached here so the adapter stream does not classify a
+  // second time for the same turn.
+  const agentDisposers = new Map()
+  ctx.on('agent/created', ({ agent }) => {
+    const disposeAgent = agent.ctx.effect(() => {
+      agent.ctx.on('agent/pre-step', async (payload, next) => {
+        const sel = payload.modelSelection
+        if (sel?.provider !== SELF_PROVIDER) return next()
+        const targetProvider = sel.model
+        if (!targetProvider || targetProvider === SELF_PROVIDER) return next()
+
+        const sessionId = String(payload.agent.id)
+        let state = sessionState.get(sessionId)
+        if (!state) {
+          state = { turn: 0, lastSwitchTurn: undefined, current: null, pending: undefined }
+          sessionState.set(sessionId, state)
+        }
+        const key = currentTurnKey(payload.messages)
+        let availableIds = []
+        try {
+          const offered = await ctx.llm.listModels(targetProvider)
+          availableIds = (offered || []).map(m => m.id)
+        } catch { /* fall through */ }
+        const blocked = unavailable.get(targetProvider) || new Set()
+        const candidatePool = availableIds.filter(id => !blocked.has(id))
+
+        let classification
+        try {
+          classification = await adapter.classify(payload.messages, payload.signal, targetProvider, candidatePool)
+        } catch (error) {
+          appendRouteLog(config, {
+            event: 'classify-throw', session: sessionId, channel: targetProvider,
+            phase: 'pre-step', error: String(error?.stack || error?.message || error).slice(0, 500),
+          })
+          return next() // stream will classify again as a fallback
+        }
+        state.pending = { key, classification, targetProvider }
+
+        const subtasks = classification?.subtasks || []
+        if (config.orchestration.enabled && subtasks.length >= config.orchestration.minSubtasks) {
+          const aggregated = await runOrchestration(
+            payload.agent, payload.signal, targetProvider, candidatePool, subtasks, sessionId,
+          )
+          const decision = await next()
+          if (aggregated && decision.kind === 'enter' && !payload.signal.aborted) {
+            return {
+              ...decision,
+              messages: [...decision.messages, createUserMessage({
+                content: [{ type: 'text', text: `[以下是由不同模型分别完成的子任务结果，请汇总成一份完整答复]\n\n${aggregated}` }],
+                source: { kind: SOURCE_KIND },
+              })],
+            }
+          }
+          return decision
+        }
+        return next()
+      })
+    })
+    agentDisposers.set(agent.id, disposeAgent)
+  })
+  ctx.effect(() => () => {
+    for (const dispose of agentDisposers.values()) {
+      try { dispose() } catch { /* ignore */ }
+    }
+    agentDisposers.clear()
+  }, 'auto-router.orchestration()')
 }

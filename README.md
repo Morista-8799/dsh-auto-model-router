@@ -61,7 +61,8 @@ routes:                            # 显式覆盖（可选），大部分情况�
 | `routes[].use` | 能力标签（`@tag`）或具体模型 id |
 | `costAware` / `costEstimate.*` / `priceService` | 成本感知切换（见下） |
 | `retryOnUnavailable` / `maxModelRetries` | 幽灵模型（provider 列出但已下线/无权限）失败时自动换模型重试（默认开，最多 3 次） |
-| `diagnostics` / `diagnosticsKeep` | 诊断日志开关（默认关）；开启后写固定大小滚动日志，默认保留最近 500 条 |
+| `diagnostics` / `diagnosticsKeep` | 诊断日志开关（默认开）；写固定大小滚动日志，默认保留最近 500 条 |
+| `orchestration.{enabled,provider,maxSubagents,minSubtasks,timeoutMs}` | 编排层（默认开）：混合任务自动拆成子 agent，各自按能力标签选模型 |
 
 ### 路由设计：不同活交给不同模型（核心）
 
@@ -101,18 +102,35 @@ routes:                            # 显式覆盖（可选），大部分情况�
 
 ## 诊断日志（验证路由是否真的切换）
 
-要验证"复杂任务是否真的路由到旗舰、而不是锁在 flash"：把 `diagnostics: true`，发几条不同难度的消息，然后读：
+要验证"复杂任务是否真的路由到旗舰、而不是锁在 flash"：发几条不同难度的消息，然后读：
 
 ```
 $DSH_HOME/auto-router/route-log.jsonl
 ```
 
-每条记录一行 JSON，三种事件：
-- `decision`：分类结果（domain/difficulty/features/effort）+ 标签 + 选中的模型 + 理由
+每条记录一行 JSON，主要事件：
+- `decision`：分类结果（domain/difficulty/features/effort）+ 标签 + 选中的模型 + 理由 + `subtasks`/`orchestrated`
 - `served`：本轮实际用的模型 + effort + 是否重试
-- `retry`：某模型调用失败被换掉（含错误码）
+- `retry` / `serve-error`：模型调用失败被换掉或终止（含错误码）
+- `dispatch` / `orchestration-done`：编排层派出的子 agent（含各自选中的模型）与聚合完成
+- `classify-cached`：本轮分类结果由 pre-step 缓存提供，未重复调用分类器
 
 日志是**固定大小滚动文件**（默认最近 500 条 ≈ 30KB），不会随时间膨胀；`diagnostics: false` 时完全不写文件。出问题打开它即可看到"分类器判了什么、选了什么、为什么换模型"。
+
+## 编排层：许愿式编程（一条消息多个交付物）
+
+当一条消息包含**多个独立交付物**（例如同时要简单改代码、复杂架构设计、画 SVG 图标、写发布说明、读图），分类器会输出 `subtasks` 数组，每项含 `label/domain/features/difficulty/prompt`（`prompt` 是自包含指令，因为子 agent 不继承父会话上下文）。
+
+插件在 `agent/pre-step` waterfall 里（此时当前请求还没发给模型）：
+1. 按每个子任务的能力标签在**所选通道**内解析出模型；
+2. 用 `ctx.subagents.startActivation()` 起子 agent，各自带 `agentOptions`（`delivery:'caller'`，插件自己收结果）；
+3. `await` 全部结果，聚合成一条 user message 追加进本轮输入，让主模型汇总成完整答复。
+
+约束与降级：
+- 子 agent 用 `spawn` 后端（独立上下文，不继承父会话），所以每个子任务都要自包含描述；`maxSubagents` 默认 4。
+- `timeoutMs` 默认 180s，超时或任一子任务失败只记日志，聚合已有的部分；整体不可用时**降级到单模型正常路径**，不会拖垮本轮。
+- N 个子 agent = N 份独立上下文，**缓存不共享、成本明显上升**；不需要时把 `orchestration.enabled` 设为 false。
+- 子 agent 的模型由插件直接指定（不经过 DSH 的"子模型路由"设置授权），这是插件主动控制的部分。
 
 ## 成本感知切换与价格表（维护者资产）
 
