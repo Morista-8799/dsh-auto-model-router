@@ -27,6 +27,39 @@ const SELF_PROVIDER = 'auto-router'
 
 const DOMAINS = ['coding', 'reasoning', 'writing', 'general', 'tool-heavy']
 const EFFORTS = ['low', 'high', 'max']
+const FEATURES = ['image', 'drawing', 'long-context', 'realtime', 'cheap']
+
+/**
+ * Capability tags — the heart of "different jobs -> different models".
+ * Each tag is an ordered list of model-id patterns (lowercase substring).
+ * resolveModelInChannel picks the first pattern a channel actually offers,
+ * using version-aware selection (1214 > 1017). Data basis: Artificial Analysis,
+ * DataLearner, LMArena WebDev, Design Arena, Vibe Code Bench (2026-12-16).
+ */
+const DEFAULT_TAGS = {
+  // --- domain tags ---
+  'coding-fast': ['deepseek-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'flash'],
+  'coding-deep': ['deepseek-v4-pro', 'glm-5.4', 'minimax-m4', 'mimo-v2.6-pro', 'hy4', 'qwen4-max'],
+  'reasoning': ['minimax-m4', 'deepseek-v4.1-flash', 'mimo-v2.6-pro', 'glm-5.4', 'deepseek-v4-pro', 'qwen4-max'],
+  'writing': ['kimi-k3.1-pro', 'glm-5.4', 'minimax-m4', 'kimi-k3', 'deepseek-v4.1-flash'],
+  'tool': ['glm-5.3-flash', 'mimo-v2.6-pro', 'deepseek-v4.1-flash', 'hy4'],
+  'general': ['hy4-flash', 'glm-5.3-flash', 'deepseek-v4.1-flash', 'mimo-v2.6-flash'],
+  // --- feature tags (orthogonal, checked before domain) ---
+  // image UNDERSTANDING (input): excludes ds-v4-pro & glm-5.3 (text-only).
+  'visual': ['qwen4-max', 'kimi-k3.1-pro', 'glm-5.4', 'minimax-m4', 'hy4', 'mimo-v2.6-pro', 'deepseek-v4.1-flash', 'step-5', 'glm-5.3-flash', 'hy4-flash', 'image'],
+  // DRAWING via SVG/front-end code. Basis: Pelican-Bicycle SVG test (tihu.app),
+  // Design Arena, WebDev. MiniMax-M4 is #1 globally on SVG (8.89); older gens
+  // beat newer on SVG (Qwen3.8-Max 8.41 > Qwen4-Max 7.38; GLM-5.3 > GLM-5.4).
+  // ds-v4-pro (1283 DesignArena) and hy4-flash (6.38 SVG, draft-only) excluded.
+  'drawing': ['minimax-m4', 'qwen3.8-max', 'qwen4-max', 'kimi-k3.1-pro', 'kimi-k3', 'glm-5.3', 'glm-5.4', 'deepseek-v4.1-flash', 'hy4', 'mimo-v2.6-pro', 'glm-5.3-flash'],
+  'long-context': ['deepseek-v4.1-flash', 'glm-5.4', 'hy4', 'mimo-v2.6-pro', 'minimax-m4', 'kimi-k3.1-pro'],
+  'realtime': ['mimo-v2.6-pro-ultraspeed', 'minimax-m4-highspeed', 'glm-5.3-flashx', 'flash'],
+  'cheap-batch': ['mimo-v2.6-flash', 'deepseek-v4.1-flash-economy', 'glm-5.3-flash', 'minimax-m3.1-flash', 'flash'],
+  // back-compat aliases
+  flash: ['deepseek-v4.1-flash', 'deepseek-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'flash'],
+  balanced: ['deepseek-v4.1-flash', 'glm-5.4', 'mimo-v2.6-pro', 'hy4', 'minimax-m4'],
+  pro: ['deepseek-v4-pro', 'glm-5.4', 'minimax-m4', 'mimo-v2.6-pro', 'hy4'],
+}
 
 export const name = 'dsh-auto-model-router'
 export const inject = ['llm']
@@ -56,8 +89,9 @@ export const Config = z.object({
     when: z.object({
       domain: z.string(),
       difficulty: z.tuple([z.number(), z.number()]),
+      feature: z.string(),
     }),
-    use: z.string(), // model id within the selected target provider
+    use: z.string(), // capability tag ('@name') or concrete model id
   })).default([]),
   excludeModels: z.array(z.string()).default([]),
   // Cost-aware switching (maintainer-owned price table from prices.js).
@@ -70,15 +104,14 @@ export const Config = z.object({
   }).default({}),
   // Soft dependency: read live prices from dsh-cost-meter when installed.
   priceService: z.boolean().default(true),
-  // Model roles resolved against the SELECTED channel's live catalog. Keys are
-  // role names; values are ordered id patterns (substring, case-insensitive).
-  // First pattern matching a model the channel actually offers wins. Add '@'
-  // prefix in route `use` to reference a role, e.g. use: '@flash'.
-  roles: z.dict(z.array(z.string())).default({
-    flash: ['deepseek-v4.1-flash', 'deepseek-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'flash'],
-    balanced: ['deepseek-v4.1-flash', 'glm-5.4', 'glm-5.3', 'mimo-v2.6-pro', 'hy4', 'minimax-m4'],
-    pro: ['deepseek-v4-pro', 'glm-5.4', 'mimo-v2.6-pro', 'hy4', 'minimax-m4', 'pro'],
-  }),
+  // Capability tags resolved against the SELECTED channel's live catalog.
+  // Keys are tag names; values are ordered id patterns (substring, lowercase).
+  // Version-aware: among matches, the highest version suffix wins (1214 > 1017).
+  // Domain tags: coding-fast/coding-deep/reasoning/writing/tool/general
+  // Feature tags: visual/drawing/long-context/realtime/cheap-batch
+  tags: z.dict(z.array(z.string())).default({}),
+  // Back-compat alias: `roles` is merged into tags if provided by older patches.
+  roles: z.dict(z.array(z.string())).default({}),
 })
 
 function clampInt(value, min, max, fallback) {
@@ -111,13 +144,7 @@ function resolveConfig(raw) {
       usdToCny: (typeof c.costEstimate?.usdToCny === 'number' && c.costEstimate.usdToCny > 0) ? c.costEstimate.usdToCny : 7.2,
     },
     priceService: c.priceService !== false,
-    roles: (c.roles && typeof c.roles === 'object')
-      ? c.roles
-      : {
-          flash: ['deepseek-v4.1-flash', 'deepseek-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'flash'],
-          balanced: ['deepseek-v4.1-flash', 'glm-5.4', 'glm-5.3', 'mimo-v2.6-pro', 'hy4', 'minimax-m4'],
-          pro: ['deepseek-v4-pro', 'glm-5.4', 'mimo-v2.6-pro', 'hy4', 'minimax-m4', 'pro'],
-        },
+    tags: { ...DEFAULT_TAGS, ...(c.tags && typeof c.tags === 'object' ? c.tags : {}), ...(c.roles && typeof c.roles === 'object' ? c.roles : {}) },
   }
 }
 
@@ -127,37 +154,56 @@ function resolveConfig(raw) {
  * - concrete id -> itself when offered, else fall back to '@flash'.
  * Returns null only when the channel has no usable model at all.
  */
+/** Extract a comparable version number from a model id (e.g. 1214 -> 1214, no suffix -> 0). */
+function versionOf(id) {
+  const m = String(id).match(/(?:-|_)(\d{4,8})(?:$|[-_])/g)
+  if (!m?.length) return 0
+  const nums = m.map(part => Number(part.replace(/^[-_]/, ''))).filter(Number.isFinite)
+  return nums.length ? Math.max(...nums) : 0
+}
+
 function resolveModelInChannel(config, provider, spec, availableIds) {
   const ids = availableIds.map(id => String(id))
   if (!ids.length) return null
-  const pickRole = (role) => {
-    const patterns = config.roles[role] || []
+  const pickTag = (tag) => {
+    const patterns = config.tags[tag] || []
     for (const pattern of patterns) {
       const p = pattern.toLowerCase()
-      const hit = ids.find(id => id.toLowerCase().includes(p))
-      if (hit) return hit
+      // version-aware: among all ids matching this pattern, take the newest version
+      const matches = ids.filter(id => id.toLowerCase().includes(p))
+      if (matches.length) {
+        let best = matches[0]
+        for (const id of matches) if (versionOf(id) > versionOf(best)) best = id
+        return best
+      }
     }
     return ids[0] // last resort: the channel's first model
   }
   if (typeof spec === 'string' && spec.startsWith('@')) {
-    return pickRole(spec.slice(1))
+    return pickTag(spec.slice(1))
   }
   if (typeof spec === 'string' && spec.length) {
     // exact or suffix-insensitive match
     const hit = ids.find(id => id === spec || id.toLowerCase() === spec.toLowerCase())
       || ids.find(id => id.toLowerCase().endsWith(spec.toLowerCase()))
-    return hit || pickRole('flash')
+    return hit || pickTag('flash')
   }
-  return pickRole('flash')
+  return pickTag('flash')
 }
 
 function classifierSystemPrompt() {
   return [
     'You are a task classifier. Output ONLY one JSON object, no prose, no Markdown fences.',
-    'Schema: {"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1,"clarity":"high|medium|low","effort":"low|high|max","reason":"short"}',
+    'Schema: {"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1,"clarity":"high|medium|low","effort":"low|high|max","features":["image"],"reason":"short"}',
     'difficulty: 1-2 trivial, 3 moderate, 4-5 hard/long-horizon.',
     'clarity: high = self-contained; low = vague pronouns ("it/this/XX") depending on earlier turns.',
     'effort: low for trivial/vague, high for moderate, max for hard architecture/deep reasoning.',
+    `features (array, zero or more of ${FEATURES.join(', ')}):`,
+    '  image = the task needs UNDERSTANDING an attached/provided image (not generating one).',
+    '  drawing = the task asks to DRAW/generate an image, SVG, chart, UI mockup, or front-end visual by writing code.',
+    '  long-context = large documents/codebases must be held in context.',
+    '  realtime = user needs a fast interactive answer.',
+    '  cheap = simple bulk/offline work where cost dominates.',
     `Allowed domains: ${DOMAINS.join(', ')}. Allowed efforts: ${EFFORTS.join(', ')}.`,
     'Judge ONLY the supplied task text; do not answer the task.',
   ].join('\n')
@@ -193,24 +239,51 @@ function parseOutput(text) {
   if (!DOMAINS.includes(obj.domain)) return undefined
   const difficulty = Number(obj.difficulty)
   if (!Number.isInteger(difficulty) || difficulty < 1 || difficulty > 5) return undefined
+  const features = Array.isArray(obj.features)
+    ? obj.features.filter(f => FEATURES.includes(f))
+    : []
   return {
     domain: obj.domain,
     difficulty,
     clarity: ['high', 'medium', 'low'].includes(obj.clarity) ? obj.clarity : 'medium',
     effort: EFFORTS.includes(obj.effort) ? obj.effort : undefined,
+    features,
     reason: typeof obj.reason === 'string' ? obj.reason.slice(0, 200) : '',
   }
 }
 
-function pickModel(config, classification, targetProvider) {
+/**
+ * Choose the capability tag for a classified task. Feature tags override domain
+ * tags because they name a hard capability requirement (e.g. must see an image).
+ * Explicit config routes still take precedence (first match wins).
+ */
+function pickTag(config, classification) {
+  // 1) explicit rules first (maintainer can always override)
   for (const rule of config.routes) {
     if (rule.when.domain !== classification.domain) continue
     const [lo, hi] = rule.when.difficulty.map(Number)
     if (classification.difficulty < lo || classification.difficulty > hi) continue
-    if (config.excludeModels.includes(rule.use)) continue
+    if (rule.when.feature && !(classification.features || []).includes(rule.when.feature)) continue
     return rule.use
   }
-  return config.fallbackModel
+
+  // 2) feature tags (hard capability requirements), in priority order
+  const features = classification.features || []
+  if (features.includes('drawing')) return '@drawing'
+  if (features.includes('image')) return '@visual'
+  if (features.includes('realtime')) return '@realtime'
+  if (features.includes('cheap')) return '@cheap-batch'
+  if (features.includes('long-context')) return '@long-context'
+
+  // 3) domain tags; difficulty selects fast/deep within coding
+  switch (classification.domain) {
+    case 'coding':
+      return classification.difficulty >= 4 ? '@coding-deep' : '@coding-fast'
+    case 'reasoning': return '@reasoning'
+    case 'writing': return '@writing'
+    case 'tool-heavy': return '@tool'
+    default: return '@general'
+  }
 }
 
 /**
@@ -445,9 +518,15 @@ export function apply(ctx, rawConfig) {
       let modelId
       let effort
       if (classification) {
-        const rawSpec = pickModel(config, classification, targetProvider)
-        const ruleModel = resolveModelInChannel(config, targetProvider, rawSpec, availableIds)
+        const tag = pickTag(config, classification)
+        const ruleModel = resolveModelInChannel(config, targetProvider, tag, availableIds)
         effort = classification.effort
+        // Drawing quality depends heavily on reasoning effort (Kimi K3 SVG:
+        // max 8.06 vs low 5.94). Never downgrade a drawing task to low effort.
+        if ((tag === '@drawing' || (classification.features || []).includes('drawing'))
+            && (!effort || effort === 'low')) {
+          effort = 'max'
+        }
         modelId = decideWithCost(config, classification, state.current, { provider: targetProvider, model: ruleModel }, targetProvider, livePrices, state)
       } else {
         if (config.onClassifyFailure === 'error') {
@@ -461,13 +540,21 @@ export function apply(ctx, rawConfig) {
       }
       state.current = { provider: targetProvider, model: modelId }
 
-      // Honor only efforts the target model declares.
+      // Honor only efforts the target model declares. If the requested effort
+      // is unsupported, fall back to the highest effort the model does declare
+      // (important for drawing tasks where we force 'max' but a model may only
+      // offer high/medium).
       let reasoningEffort
       if (effort) {
         try {
           const info = await ctx.llm.resolveModelInfo(targetProvider, modelId, options.signal)
           const efforts = (info?.reasoning?.efforts || []).map(e => String(e.id))
           if (efforts.includes(effort)) reasoningEffort = effort
+          else {
+            const rank = { low: 0, medium: 1, high: 2, max: 3 }
+            const sorted = [...efforts].sort((a, b) => (rank[b] ?? 1) - (rank[a] ?? 1))
+            if (sorted.length) reasoningEffort = sorted[0]
+          }
         } catch { /* omit effort if capability cannot be resolved */ }
       }
 

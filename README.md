@@ -35,45 +35,53 @@ classifier:
   temperature: 0
 fallbackModel: hy4-flash           # 分类失败时在该通道内用的模型
 onClassifyFailure: fallback        # fallback | error
-excludeModels: [glm-5.3-flash, qwen3.8-27b]  # 低清晰度任务避开
-routes:
-  - when: { domain: coding, difficulty: [1, 2] }
-    use: hy4-flash                 # use 是"所选通道 provider 内的真实模型 id"
-  - when: { domain: coding, difficulty: [4, 5] }
-    use: hy4
+excludeModels: [glm-5.3-flash, qwen3.8-27b]
+tags:                              # 能力标签 → 候选模型 id 模式（按优先级）
+  coding-fast: [deepseek-flash, deepseek-v4.1-flash, glm-5.3-flash, flash]
+  coding-deep: [deepseek-v4-pro, glm-5.4, minimax-m4, qwen4-max]
+  drawing: [minimax-m4, qwen3.8-max, qwen4-max, kimi-k3.1-pro, glm-5.3, glm-5.4]
+  visual: [qwen4-max, kimi-k3.1-pro, glm-5.4, minimax-m4, hy4, mimo-v2.6-pro]
+  # ... 完整标签见 cordis.patch.yml / index.js DEFAULT_TAGS
+routes:                            # 显式覆盖（可选），大部分情况由标签逻辑自动选
+  - when: { domain: general, difficulty: [1, 5], feature: drawing }
+    use: '@drawing'
 ```
 
 ### 字段说明
 
 | 字段 | 含义 |
 |---|---|
-| `classifier.provider` / `model` | 分类器的默认候选（当 candidates 为空时用） |
-| `classifier.candidates` | 分类器候选路由数组，按顺序尝试；超时/解析失败换下一个 |
-| `classifier.maxOutputTokens` | 分类输出 token 上限（16–64） |
-| `classifier.timeoutMs` | 分类超时（毫秒） |
-| `fallbackModel` | 分类失败时的兜底模型 id（在所选通道内） |
-| `onClassifyFailure` | `fallback`（用兜底）或 `error`（硬报错） |
+| `classifier.*` | 分类器的候选与运行控制（超时、输出上限、温度） |
+| `fallbackModel` / `onClassifyFailure` | 分类失败时的兜底策略 |
 | `excludeModels` | 低清晰度任务避开的模型 id |
-| `costAware` | `true` 时启用成本感知切换（读内置价格表判断切换收益是否大于缓存损失） |
-| `costEstimate.inputTokens` / `outputTokens` | 估算单次请求的输入/输出 token（算切换收益用） |
-| `costEstimate.usdToCny` | 美元价归一到人民币的汇率 |
-| `priceService` | `true` 时若检测到 dsh-cost-meter 则优先读它的实时价格（软依赖，没装也能跑） |
+| `tags` | **能力标签 → 候选模型 id 模式**（按优先级），标签分领域类和特性类 |
 | `routes[].when.domain` | `coding|reasoning|writing|general|tool-heavy` |
 | `routes[].when.difficulty` | 闭区间 `[min, max]`，1–5 |
-| `routes[].use` | **角色**（`@flash`/`@balanced`/`@pro`）或具体模型 id；角色按所选通道实际提供的模型解析 |
-| `roles` | 每个角色对应的模型 id 匹配模式（按优先级），用于在通道内选模型 |
+| `routes[].when.feature` | 可选：`image|drawing|long-context|realtime|cheap` |
+| `routes[].use` | 能力标签（`@tag`）或具体模型 id |
+| `costAware` / `costEstimate.*` / `priceService` | 成本感知切换（见下） |
 
-规则按顺序匹配，第一条命中即用；都不中则 `fallbackModel`。`reasoningEffort` 由分类器输出，仅当目标模型声明支持时才设置。
+### 路由设计：不同活交给不同模型（核心）
+
+分类器的 `domain` 决定任务领域，`features` 标注硬需求。插件按以下优先级选标签：
+
+1. **特性标签优先**（硬约束）：`drawing`（画图/SVG）> `visual`（看图）> `realtime` > `cheap-batch` > `long-context`
+2. **领域标签**：`coding`（按难度分 `coding-fast`/`coding-deep`）、`reasoning`、`writing`、`tool`、`general`
+3. 显式 `routes` 规则可覆盖以上自动选择
+
+关键数据依据（第三方独立评测）：
+- **画图首选 MiniMax-M4**（鹈鹕自行车 SVG 8.89 全球第一，压过 Gemini）；且**新旗舰可能倒退**（Qwen3.8-Max 8.41 > Qwen4-Max 7.38），`drawing` 标签里前代排在前面。画图任务自动把 effort 拉到 max（Kimi K3 max 8.06 vs low 5.94）。
+- **看图不能路由到 `deepseek-v4-pro` / `glm-5.3`**（纯文本不支持图片输入）。
+- `coding-fast` 走便宜快的 flash，`coding-deep` 走 SWE 强的 pro/旗舰。
 
 ### 按通道自适应（重要）
 
-`use` 用 `@flash`/`@balanced`/`@pro` 角色时，插件会先 `ctx.llm.listModels(所选通道)` 读出该通道**实际提供**的模型，再按 `roles` 里的模式选第一个匹配的。这解决了"通道模型集不同"的问题：
+标签用 `@name` 时，插件先 `ctx.llm.listModels(所选通道)` 读出该通道**实际提供**的模型，再按标签的模式列表选第一个匹配的（**版本感知**：1214 > 1017）：
 
-- **silicon-flow 没有 hy4-flash** → `@flash` 解析到 `deepseek-ai/DeepSeek-V4.1-Flash`（该通道的 DeepSeek-flash）
-- **xiaomi 官方通道只有 MiMo 系** → `@flash` → `mimo-v2.6-flash`（做分类与低难度），`@pro` → `mimo-v2.6-pro`（做高难度）
-- 写死的具体 id 若在该通道不存在，也会回退到 `@flash`，不会再报 "no configured model"。
-
-分类器同理：若配置的分类器候选都不在所选通道，会追加一个该通道的 `@flash` 模型作为兜底。
+- **silicon-flow 没有 hy4-flash** → `coding-fast` 解析到 `deepseek-ai/DeepSeek-V4.1-Flash`
+- **xiaomi 只有 MiMo 系** → `visual`/`drawing` → `mimo-v2.6-pro`，`coding-fast` → `mimo-v2.6-flash`
+- 写死的具体 id 若不在该通道，也会回退到 flash 标签，不再报 "no configured model"。
+- 分类器同理：候选都不在所选通道时，追加该通道的 flash 模型兜底。
 
 ## 模型 id 与调用参数
 
@@ -81,7 +89,7 @@ routes:
 
 ## 行为细节
 
-- **分类器输出**：`{"domain","difficulty","clarity","effort","reason"}`。`clarity: low`（指代模糊）时避开 `excludeModels`——用户实测 GLM-Flash、Qwen 某型号在模糊指令下会过度思考 10–20 分钟。
+- **分类器输出**：`{"domain","difficulty","clarity","effort","features":["image"],"reason"}`。`features` 含 `image`（看图）/`drawing`（画图）/`long-context`/`realtime`/`cheap`。`clarity: low`（指代模糊）时避开 `excludeModels`——用户实测 GLM-Flash、Qwen 某型号在模糊指令下会过度思考 10–20 分钟。
 - **推理参数**：只自动选择 `reasoningEffort`（目标模型支持时）；`temperature`/`maxTokens`/`stop` 不设置（DSH 无受支持的每轮覆盖 API）。
 - **路由失败**：分类全部失败 → 按 `onClassifyFailure`；目标模型无效 → 报错（不静默降级到便宜模型）。
 - **goal 续跑**：对 Auto 会话同样适用——每条请求都重新分类，不会因 goal 而冻结模型。
