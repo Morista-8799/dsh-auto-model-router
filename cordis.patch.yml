@@ -20,6 +20,12 @@
           - glm-5.3-flash
           - glm-5.3-flashx
           - qwen3.8-27b
+        costAware: true
+        costEstimate:
+          inputTokens: 20000
+          outputTokens: 2000
+          usdToCny: 7.2
+        priceService: true
         routes:
           - when: { domain: coding, difficulty: [1, 2] }
             use: hy4-flash

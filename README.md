@@ -54,6 +54,10 @@ routes:
 | `fallbackModel` | 分类失败时的兜底模型 id（在所选通道内） |
 | `onClassifyFailure` | `fallback`（用兜底）或 `error`（硬报错） |
 | `excludeModels` | 低清晰度任务避开的模型 id |
+| `costAware` | `true` 时启用成本感知切换（读内置价格表判断切换收益是否大于缓存损失） |
+| `costEstimate.inputTokens` / `outputTokens` | 估算单次请求的输入/输出 token（算切换收益用） |
+| `costEstimate.usdToCny` | 美元价归一到人民币的汇率 |
+| `priceService` | `true` 时若检测到 dsh-cost-meter 则优先读它的实时价格（软依赖，没装也能跑） |
 | `routes[].when.domain` | `coding|reasoning|writing|general|tool-heavy` |
 | `routes[].when.difficulty` | 闭区间 `[min, max]`，1–5 |
 | `routes[].use` | **模型 id 字符串**，必须是所选通道 provider 内的真实模型 |
@@ -70,6 +74,17 @@ routes:
 - **推理参数**：只自动选择 `reasoningEffort`（目标模型支持时）；`temperature`/`maxTokens`/`stop` 不设置（DSH 无受支持的每轮覆盖 API）。
 - **路由失败**：分类全部失败 → 按 `onClassifyFailure`；目标模型无效 → 报错（不静默降级到便宜模型）。
 - **goal 续跑**：对 Auto 会话同样适用——每条请求都重新分类，不会因 goal 而冻结模型。
+
+## 成本感知切换与价格表（维护者资产）
+
+`costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比较"切换收益 vs 缓存损失"：
+
+- 记住每个会话上一轮用的真实模型；换模型会丢 provider 侧提示词缓存（尤其跨 provider）。
+- 目标更便宜：仅当每轮节省明显大于缓存重建代价、或便宜 30% 以上才切。
+- 目标更贵：仅当难度确实高（4–5）才切（能力优先）。
+- 切换后有 `stickyTurns` 粘滞窗口，防止在两档之间来回横跳反复清缓存。
+
+价格来自插件内置的 `prices.js`（由 [`provider-models-prices.csv`](provider-models-prices.csv) 生成，77 行、14 个 provider）。**这是维护者资产，不暴露给用户配置**：模型更新或调价时，维护者改 CSV → 重新生成 prices.js → 发新版本，用户升级插件即可。若用户装了 `dsh-cost-meter`，`priceService: true` 时优先读它的实时价格（软依赖，未安装不影响）。
 
 ## 模型与价格依据
 

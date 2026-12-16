@@ -19,6 +19,7 @@ import { createUserMessage, BlockAssembler } from '@deepseek-ai/dsh-llm'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { deadline } from '@deepseek-ai/dsh-timeout'
 import z from '@deepseek-ai/schemastery'
+import { lookupPrice } from './prices.js'
 
 const SOURCE_KIND = 'dsh-auto-model-router'
 const TIMEOUT_CODE = 'AUTO_ROUTER_CLASSIFIER_TIMEOUT'
@@ -59,6 +60,16 @@ export const Config = z.object({
     use: z.string(), // model id within the selected target provider
   })).default([]),
   excludeModels: z.array(z.string()).default([]),
+  // Cost-aware switching (maintainer-owned price table from prices.js).
+  costAware: z.boolean().default(true),
+  // Assumed tokens used to weigh a route change: input/output per turn.
+  costEstimate: z.object({
+    inputTokens: z.number().min(0).default(20000),
+    outputTokens: z.number().min(0).default(2000),
+    usdToCny: z.number().min(0).default(7.2),
+  }).default({}),
+  // Soft dependency: read live prices from dsh-cost-meter when installed.
+  priceService: z.boolean().default(true),
 })
 
 function clampInt(value, min, max, fallback) {
@@ -84,6 +95,13 @@ function resolveConfig(raw) {
     onClassifyFailure: c.onClassifyFailure === 'error' ? 'error' : 'fallback',
     routes: Array.isArray(c.routes) ? c.routes.filter(r => r?.when && typeof r.use === 'string') : [],
     excludeModels: Array.isArray(c.excludeModels) ? c.excludeModels : [],
+    costAware: c.costAware !== false,
+    costEstimate: {
+      inputTokens: clampInt(c.costEstimate?.inputTokens, 0, 1e7, 20000),
+      outputTokens: clampInt(c.costEstimate?.outputTokens, 0, 1e7, 2000),
+      usdToCny: (typeof c.costEstimate?.usdToCny === 'number' && c.costEstimate.usdToCny > 0) ? c.costEstimate.usdToCny : 7.2,
+    },
+    priceService: c.priceService !== false,
   }
 }
 
@@ -149,9 +167,99 @@ function pickModel(config, classification, targetProvider) {
   return config.fallbackModel
 }
 
+/**
+ * Resolve unit prices for a provider/model, normalized to CNY per 1M tokens.
+ * Prefers a live cost-meter snapshot when available (maintainer opt-in), then
+ * falls back to the bundled price table. Returns null when unknown.
+ */
+function resolvePrice(config, provider, modelId, livePrices) {
+  let entry = null
+  // live cost-meter: getState().config.prices.models is keyed by model id,
+  // .providers[provider].models is provider-scoped. Shape is normalized loosely.
+  if (config.priceService && livePrices) {
+    const perProvider = livePrices?.providers?.[provider]?.models?.[modelId]
+    const global = livePrices?.models?.[modelId]
+    const raw = perProvider || global
+    if (raw) {
+      const inp = raw.input ?? raw.cacheMiss ?? raw.i
+      const out = raw.output ?? raw.o
+      if (typeof inp === 'number' && typeof out === 'number') {
+        const toCny = raw.currency === 'CNY' ? 1 : (raw.c === 'CNY' ? 1 : config.costEstimate.usdToCny)
+        entry = { input: inp * toCny, output: out * toCny, live: true }
+      }
+    }
+  }
+  if (!entry) {
+    const bundled = lookupPrice(provider, modelId)
+    if (bundled) {
+      const toCny = bundled.c === 'CNY' ? 1 : config.costEstimate.usdToCny
+      entry = { input: bundled.i * toCny, output: bundled.o * toCny, live: false }
+    }
+  }
+  if (!entry) return null
+  const { inputTokens, outputTokens } = config.costEstimate
+  const perTurn = entry.input * (inputTokens / 1e6) + entry.output * (outputTokens / 1e6)
+  return { ...entry, perTurn }
+}
+
+/**
+ * Cost-aware switch decision. Returns the model to actually use.
+ *
+ * Rules (conservative — protects the prompt cache):
+ *  - No current model / same model -> no switch.
+ *  - Inside the sticky window after a previous switch -> keep current.
+ *  - If target is cheaper: worth switching when the per-turn saving clearly
+ *    exceeds a cache-rebuild penalty (bigger penalty for cross-provider).
+ *  - If target is more expensive: only switch when difficulty is high (4-5),
+ *    i.e. capability genuinely needs it.
+ *  - Unknown prices -> keep the rule's target (fail to the classifier, not to
+ *    a silent cheap model).
+ */
+function decideWithCost(config, classification, current, target, provider, livePrices, state) {
+  if (!config.costAware) return target
+  if (!current || current.model === target) return target
+  if (state.lastSwitchTurn !== undefined && state.turn - state.lastSwitchTurn < config.switching.stickyTurns) {
+    return current.model
+  }
+  const curPrice = resolvePrice(config, provider, current.model, livePrices)
+  const tgtPrice = resolvePrice(config, provider, target, livePrices)
+  if (!curPrice || !tgtPrice) return target
+
+  // Cache-rebuild penalty expressed as equivalent token cost of one turn.
+  const crossProvider = current.provider && current.provider !== provider
+  const penaltyMultiplier = crossProvider ? 2 : 1
+  const cachePenalty = config.costEstimate.inputTokens / 1e6 * curPrice.input * penaltyMultiplier
+
+  const saving = curPrice.perTurn - tgtPrice.perTurn // positive => target cheaper
+  if (saving > 0) {
+    // cheaper target: switch if saving beats cache loss, or clearly big (>30%)
+    return (saving > cachePenalty || saving / curPrice.perTurn > 0.3) ? target : current.model
+  }
+  // more expensive target: only for genuinely hard tasks
+  const hard = classification && classification.difficulty >= 4
+  return hard ? target : current.model
+}
+
+/** Read an optional live price snapshot from dsh-cost-meter (soft dependency). */
+function getLivePrices(ctx) {
+  try {
+    const meter = ctx.get('costMeter')
+    if (!meter || typeof meter.getState !== 'function') return null
+    const state = meter.getState()
+    return state?.config?.prices ?? null
+  } catch {
+    return null
+  }
+}
+
 export function apply(ctx, rawConfig) {
   const config = resolveConfig(rawConfig)
   if (!config.enabled) return
+
+  // Per-session memory of the last REAL model chosen for this Auto route.
+  // Used only for cost-aware switching; ephemeral (resets on restart), which is
+  // fine — a fresh cache after restart makes the first turn's choice moot.
+  const sessionState = new Map()
 
   class AutoRouterAdapter extends LlmAdapter {
     providerInfo(provider) {
@@ -253,6 +361,15 @@ export function apply(ctx, rawConfig) {
         throw new Error('dsh-auto-model-router: no target provider selected')
       }
 
+      const sessionId = options.sessionId ? String(options.sessionId) : '__default__'
+      let state = sessionState.get(sessionId)
+      if (!state) {
+        state = { turn: 0, lastSwitchTurn: undefined, current: null }
+        sessionState.set(sessionId, state)
+      }
+      state.turn += 1
+      const livePrices = config.priceService ? getLivePrices(ctx) : null
+
       const classification = await (async () => {
         let result
         for await (const value of this.classify(options.messages, options.signal)) {
@@ -264,14 +381,20 @@ export function apply(ctx, rawConfig) {
       let modelId
       let effort
       if (classification) {
-        modelId = pickModel(config, classification, targetProvider)
+        const ruleModel = pickModel(config, classification, targetProvider)
         effort = classification.effort
+        modelId = decideWithCost(config, classification, state.current, { provider: targetProvider, model: ruleModel }, targetProvider, livePrices, state)
       } else {
         if (config.onClassifyFailure === 'error') {
           throw new Error('dsh-auto-model-router: classification failed')
         }
         modelId = config.fallbackModel
       }
+      // remember the real model we actually used this turn, and mark a switch
+      if (!state.current || state.current.model !== modelId || state.current.provider !== targetProvider) {
+        state.lastSwitchTurn = state.turn
+      }
+      state.current = { provider: targetProvider, model: modelId }
 
       // Honor only efforts the target model declares.
       let reasoningEffort
