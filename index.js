@@ -523,7 +523,7 @@ export function apply(ctx, rawConfig) {
       return info
     }
 
-    async *classify(messages, signal, targetProvider, targetAvailable) {
+    async classify(messages, signal, targetProvider, targetAvailable) {
       // Classifier must work for WHATEVER channel the user selected. Prefer a
       // cheap model inside that channel; fall back to the configured cross-
       // channel candidates only if the channel offers nothing usable.
@@ -652,13 +652,18 @@ export function apply(ctx, rawConfig) {
       const blocked = unavailable.get(targetProvider) || new Set()
       const candidatePool = availableIds.filter(id => !blocked.has(id))
 
-      const classification = await (async () => {
-        let result
-        for await (const value of this.classify(options.messages, options.signal, targetProvider, candidatePool)) {
-          result = value
-        }
-        return result
-      })()
+      let classification
+      try {
+        classification = await this.classify(options.messages, options.signal, targetProvider, candidatePool)
+      } catch (error) {
+        appendRouteLog(config, {
+          event: 'classify-throw',
+          session: sessionId,
+          channel: targetProvider,
+          error: String(error?.stack || error?.message || error).slice(0, 500),
+        })
+        throw error
+      }
 
       let effort
       let primaryModel
