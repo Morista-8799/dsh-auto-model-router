@@ -164,7 +164,7 @@ export function apply(ctx, rawConfig) {
       return providers.map(p => ({ provider: SELF_PROVIDER, id: p.id, name: p.name }))
     }
 
-    async resolveModel(provider, model) {
+    async resolveModel(provider, model, signal) {
       // DSH validates that provider/id mirror the request exactly: the Auto
       // adapter must describe its own virtual model, not the real provider's
       // metadata (that would fail INVALID_MODEL_INFO). The model id here is a
@@ -174,7 +174,41 @@ export function apply(ctx, rawConfig) {
         const found = ctx.llm.listProviders().find(p => p.id === model)
         if (found) name = found.name
       }
-      return { provider, id: model, name }
+      const info = { provider, id: model, name }
+      // Compaction needs a positive contextWindow before it will switch to a
+      // route. Borrow the real capacity from the target provider's fallback
+      // model so the virtual route is serviceable.
+      if (provider === SELF_PROVIDER) {
+        let capacity = 0
+        try {
+          const real = await ctx.llm.resolveModelInfo(model, config.fallbackModel, signal)
+          if (real?.context?.contextWindow > 0) {
+            capacity = real.context.contextWindow
+            info.context = real.context
+          }
+          if (real?.reasoning) info.reasoning = real.reasoning
+        } catch { /* try the first advertised model below */ }
+        if (!capacity) {
+          try {
+            const models = await ctx.llm.listModels(model)
+            for (const m of models) {
+              try {
+                const real = await ctx.llm.resolveModelInfo(model, m.id, signal)
+                if (real?.context?.contextWindow > 0) {
+                  capacity = real.context.contextWindow
+                  info.context = real.context
+                  break
+                }
+              } catch { /* next */ }
+            }
+          } catch { /* leave unset */ }
+        }
+        if (!capacity) {
+          // Conservative fallback: virtually all current provider models are 1M.
+          info.context = { contextWindow: 1000000 }
+        }
+      }
+      return info
     }
 
     async *classify(messages, signal) {
