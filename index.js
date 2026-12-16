@@ -283,14 +283,24 @@ export function apply(ctx, rawConfig) {
         } catch { /* omit effort if capability cannot be resolved */ }
       }
 
+      // Identity: append a runtime fact naming the ACTUAL model serving this
+      // request, so "what model are you" is answered truthfully. This mirrors
+      // dsh-agent-names' approach (append context, never rewrite persona):
+      // DSH's fixed opener and the persona {{model}} variable stay untouched;
+      // we only add one short line at the end of THIS request's system text.
+      // The classifier system lives only inside classify(), so nothing leaks.
+      const identityLine = `Runtime fact: the model actually serving this request is "${modelId}" on provider "${targetProvider}". If asked which model you are, identify yourself with that exact name (do not substitute a family name like "DeepSeek").`
+      const realSystem = typeof options.system === 'string' && options.system.length
+        ? `${options.system}\n\n${identityLine}`
+        : identityLine
+
       const realOptions = {
         ...options,
         provider: targetProvider,
         model: modelId,
+        system: realSystem,
         ...reasoningEffort ? { reasoningEffort } : {},
       }
-      // options.system is the assembled conversation prompt and must be kept.
-      // The classifier's system prompt lives only inside classify(), so nothing leaks.
 
       for await (const chunk of ctx.llm.stream(realOptions)) {
         if (options.signal?.aborted) break
