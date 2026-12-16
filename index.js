@@ -592,7 +592,10 @@ export function apply(ctx, rawConfig) {
             output: String(text || '').slice(0, 400),
           })
         } catch (error) {
-          if (signal?.aborted) return undefined
+          if (signal?.aborted) {
+            appendRouteLog(config, { event: 'classify-aborted', session: targetProvider, model: candidate.model })
+            return undefined
+          }
           appendRouteLog(config, {
             event: 'classify-error',
             session: targetProvider,
@@ -625,6 +628,14 @@ export function apply(ctx, rawConfig) {
         sessionState.set(sessionId, state)
       }
       state.turn += 1
+      // Always log entry so an aborted/failed classification is still visible.
+      appendRouteLog(config, {
+        event: 'enter',
+        session: sessionId,
+        channel: targetProvider,
+        turn: state.turn,
+        messageCount: options.messages?.length ?? 0,
+      })
       const livePrices = config.priceService ? getLivePrices(ctx) : null
 
       // Read what the SELECTED channel actually offers. This is the key fix for
