@@ -74,7 +74,7 @@ export const Config = z.object({
   // role names; values are ordered id patterns (substring, case-insensitive).
   // First pattern matching a model the channel actually offers wins. Add '@'
   // prefix in route `use` to reference a role, e.g. use: '@flash'.
-  roles: z.record(z.string(), z.array(z.string())).default({
+  roles: z.dict(z.array(z.string())).default({
     flash: ['deepseek-v4.1-flash', 'deepseek-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'flash'],
     balanced: ['deepseek-v4.1-flash', 'glm-5.4', 'glm-5.3', 'mimo-v2.6-pro', 'hy4', 'minimax-m4'],
     pro: ['deepseek-v4-pro', 'glm-5.4', 'mimo-v2.6-pro', 'hy4', 'minimax-m4', 'pro'],
