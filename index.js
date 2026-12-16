@@ -458,9 +458,15 @@ export function apply(ctx, rawConfig) {
     const status = Number(failure?.status)
     if (['MODEL_UNSUPPORTED', 'UNKNOWN_MODEL', 'MODEL_NOT_FOUND', 'INVALID_MODEL'].includes(code)) return true
     if (status === 404) return true
+    const msg = String(failure?.message || '')
+    const lower = msg.toLowerCase()
     // 400 with model-naming wording often means a delisted/invalid model name.
-    const msg = String(failure?.message || '').toLowerCase()
-    if (status === 400 && /model|not found|does not exist|unavailable|deprecated|invalid model/.test(msg)) return true
+    if (status === 400 && /model|not found|does not exist|unavailable|deprecated|invalid model/.test(lower)) return true
+    // API key valid but its access scope excludes THIS model (TokenHub 403002).
+    // Surfaced to the user as "API 密钥无效" — the key is fine, the model isn't
+    // authorized. Retrying another model is exactly the right recovery.
+    if (/not authorized to access model|无权访问模型|access model .* not authorized|403002|403004/i.test(msg)) return true
+    if (status === 403 && /model|api key|permission/i.test(lower)) return true
     return false
   }
 
@@ -834,6 +840,16 @@ export function apply(ctx, rawConfig) {
           return
         } catch (error) {
           const failure = error?.failure || error
+          appendRouteLog(config, {
+            event: 'serve-error',
+            session: sessionId,
+            channel: targetProvider,
+            model: modelId,
+            code: failure?.code ?? null,
+            status: failure?.status ?? null,
+            message: String(failure?.message || error?.message || error).slice(0, 240),
+            willRetry: !produced && isUnavailable(failure),
+          })
           if (!produced && isUnavailable(failure)) {
             // stale/delisted model: blacklist it for this provider and retry
             if (!unavailable.has(targetProvider)) unavailable.set(targetProvider, new Set())
