@@ -30,7 +30,7 @@ export const inject = ['llm']
 const routeSchema = z.object({
   provider: z.string(),
   model: z.string(),
-  reasoningEffort: z.string().optional(),
+  reasoningEffort: z.string(),
 })
 
 export const Config = z.object({
@@ -49,7 +49,7 @@ export const Config = z.object({
     when: z.object({
       domain: z.string(),
       difficulty: z.tuple([z.number(), z.number()]),
-      clarity: z.string().optional(),
+      clarity: z.string(),
     }),
     use: routeSchema,
   })).default([]),
