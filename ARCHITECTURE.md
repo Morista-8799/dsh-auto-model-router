@@ -1,0 +1,148 @@
+# dsh-auto-model-router 架构清单（防上下文遗忘）
+
+> 本文件是开发锚点：记录**当前实现**、**已确认的设计决策**、**已修 bug 的根因**、**DSH API 硬约束**、**待办（方案 2 编排层）**。
+> 每次上下文变长或恢复会话，先读本文件，再改代码。
+
+## 0. 元信息
+
+- 目标版本：DSH `0.3.0-rc.2`（`engines.dsh: "^0.3.0-rc.2"`），Desktop profile
+- 仓库：`Morista-8799/dsh-auto-model-router`（GitHub public），安装 spec `github:Morista-8799/dsh-auto-model-router`
+- 源码工作区：`D:\Workplace\数据库维护模式\dsh-auto-model-router\`
+- 已安装到 profile：`D:\Yiduo\dsh_home_dev\profiles\desktop\node_modules\dsh-auto-model-router\`
+- 诊断日志：`D:\Yiduo\dsh_home_dev\auto-router\route-log.jsonl`（固定 500 条滚动，默认开）
+- 会话日志：`D:\Yiduo\dsh_home_dev\sessions\**\session-*\session.v4.jsonl.zstd`（Node 内置 `node:zlib` 的 `zstdDecompressSync` 可读；会话日志里 assistant message 的 `source` 记的是用户选的路由 `auto-router/<通道>`，**不含真实模型**，真实模型要看 route-log 的 `served` 事件或 identity 提示行。
+
+## 1. 文件清单
+
+| 文件 | 作用 |
+|---|---|
+| `index.js` | 全部逻辑：Config schema、常量与标签表、分类器、成本感知、adapter、诊断日志 |
+| `prices.js` | 由 CSV 生成的紧凑价格表（维护者资产，`lookupPrice()` + provider 别名映射） |
+| `provider-models-prices.csv` | 维护者价格源（77 行、14 provider），改价/加模型改这里 → 重新生成 `prices.js` → 发新版本 |
+| `cordis.patch.yml` | bundle patch，含全部运行时配置（tags/classifier/switching/diagnostics 等） |
+| `package.json` | manifest，exports/files/engines/peerDependencies |
+| `README.md` | 用户文档（配置、行为、限制、诊断日志） |
+| `模型能力调研.md` | 第三方能力/价格/视觉/SVG 调研叙述版 |
+| `icon.svg` / `icon-router.svg` / `icon-dispatch.svg` | 图标（正式 `./icon` 指向 `icon.svg`；后两个是测试产物，可留可换） |
+| `ARCHITECTURE.md` | 本文件 |
+
+## 2. 已确认的设计决策清单（用户一路纠出来的，勿回退）
+
+1. **路径 1：注册虚拟 provider `auto-router`，显示为 "Auto"**；其"模型列表"= 其他已注册 provider 的显示名（如"腾讯云TokenHub"）。用户选 `Auto / 某provider` = 显式 opt-in，不选就完全无感。
+2. **真正改模型**：在 adapter `stream()` 里转发到真实 provider/model；不改 persona、不碰 `{model}` 变量（DSH 自己的 `systemPrompt.variable('model', ...)` 解析自真实请求头 → 身份如实**通过追加一行运行时事实**（`identityLine`）让模型被问"你是什么模型"时回答真实模型名，不碰固定 opener / persona 前缀。
+3. **每轮（每个 step）重新分类、动态切换**，不是开局选一次锁死。同一会话里"写工具"上旗舰、"改一行"落 flash。
+4. **分类器**：纯 LLM、temperature 0、只传当前轮文本（短指令带上文摘要）、输出严格 JSON、`maxOutputTokens` 默认 1024、`timeoutMs` 默认 12000。失败/超时/解析失败换同类候选；`onClassifyFailure: error` **严格模式**——分类失败直接报错，绝不静默降级到便宜模型（用户明确反对 fallback 掩盖问题）。
+5. **能力标签（domain × 特性），不是"简单用小模型、复杂用大杯**：`pickTag()` 优先级 = 特性 feature（drawing > image > realtime > cheap-batch > long-context）> domain 标签（coding fast/deep、reasoning、writing、tool、general）。**初衷原话："不同的大模型擅长的方向不同，所以不同的活交给不同的大模型干。"**
+6. **按通道自适应**：`resolveModelInChannel()` 读 `ctx.llm.listModels(所选通道)`，标签的模式串在该通道实际提供的模型里匹配；**版本感知**（1214 > 1017）、**精确 id 优先**（pattern `hy4` 不误命中 `hy4-flash`）、**高价变体排除**（`PREMIUM_SPEED` 排除 flashx/highspeed/ultraspeed/turbo，仅 `realtime` 标签允许）。
+7. **只自动选 `reasoningEffort`**（目标模型声明支持才设，否则取最高声明档位/省略）。`temperature`/`maxTokens`/`stop` 不碰——DSH 无受支持的每轮覆盖 API（用户："它应该是不想让用户自己动，所以我也不动"）。
+8. **成本感知切换 + 维护者价格表**：同为插件内置（`prices.js`，维护者资产，**不暴露给用户配置**）；调价/模型更新 → 改 CSV → 重新生成 → push 新版本，用户升级即可。软依赖 `dsh-cost-meter`（`priceService: true` 时优先读实时价，未装也能跑）。切换规则：同档/收益不足不切（护缓存），sticky 窗口防横跳，跨 provider 切换惩罚加倍。
+9. **幽灵模型 / key 权限容错**：provider 列出但已下线（如小米曾留 Mimo-V2.5）、或 key 的"可访问模型范围"不含某模型（TokenHub 403002，UI 误报"API 密钥无效"）→ `isUnavailable()` 判定 → 加入本会话黑名单 → 自动换候选模型重试（最多 `maxModelRetries`）。限流/鉴权/服务端错误不换。
+10. **辅助请求（purpose）跳过分类**：DSH 内部调用（session-title、wiki recall）带 `purpose`，直接走通道里 `@cheap-batch` 的便宜模型，记 `aux` 日志；失败优雅降级，不中止会话。
+11. **承接上文的短指令**：分类器输入附最近几条**真正用户消息**的摘要；`clarity=low` + 短 + 非高难度 → `follow-up` 沿用上一轮真实模型（语义正确 + 护缓存）。
+12. **能力特性标签压过成本逻辑，但只限"生成类"轮次**：分类器输出 `generative` 显式字段（"本轮是否要新建/生成内容"），插件只读该字段，**不做关键词匹配**（用户明确反对关键词命中，判断必须交给分类器）。
+13. **只认真正的用户消息**：`buildInput` 筛选 `source.kind === 'user' && !source.form`。DSH 注入的 `skill-catalog`(catalog)、`agent-instructions`(instructions)、`runtime-context`/`time-context`(snapshot) 一律排除——它们曾导致第一轮把 skill 目录当任务、误判 `general/1` 用最便宜模型画图标。
+14. **诊断日志**：固定 500 条滚动文件，**默认开**（用户："方便调试，500 条限额不会大"）。事件：`enter/decision/served/aux/retry/serve-error/follow-up/capability-override/classify-error/classify-unparseable/classify-empty/classify-aborted/classify-throw`。
+15. **待办主线：方案 2 编排层**（见 §8）。动机原话："有人许愿式编程"——一条消息含多种子任务，应自动拆给不同模型。
+16. 用户环境规则：工作区文件洁癖、临时文件放 `.tmp` 并清理、文件只退休不删、及时 git commit、改动删信息要另处记下、本机有 RapidOCR 省 token。
+
+## 3. 运行机制（当前实现，逐步核对用）
+
+`apply()` → `resolveConfig()` → 注册 `AutoRouterAdapter`（`ctx.llm.registerAdapter([SELF_PROVIDER], ...)`）+ `ctx.effect` 卸载。
+
+`stream(options)` 每次模型请求（agent loop 每个 step）都会跑一遍：
+1. `options.model` = 目标通道 id；`options.purpose` 存在 → **aux 快路径**（便宜模型直接转发，记 `aux`）。
+2. `enter` 日志。
+3. `getLivePrices()` 软依赖。
+4. `ctx.llm.listModels(targetProvider)` → `availableIds`；减黑名单 → `candidatePool`。
+5. `classify()`：候选 = 通道内 `@flash` → 通道内 `balanced` → 配置候选；每个候选 `prepareCall` 的 configure 选最低 effort，调用 `call.stream()`，检查 `finish.kind==='error'` → 换候选；输出 `parseOutput()` 严格解析。
+6. `currentText = buildInput(options.messages)`；`isFollowUp` 判定。
+7. `pickTag()` → 显式 routes 优先，否则特性标签 → domain 标签。
+8. `resolveModelInChannel()` → 候选模型 id 字符串。
+9. `decideWithCost()`：`generative` + 能力特性 → `capability-override` 直接返回 target；否则成本/ sticky/沿用逻辑。
+10. `isFollowUp` → 直接沿用 `state.current.model`（若未被拉黑）。
+11. effort 校验（`resolveModelInfo` → 声明档位）。
+12. `identityLine` 追加到 `options.system`（不改 persona）。
+13. `attempts` 候选列表（primary + 同标签其他 + 池里其他，最多 `maxRetries+1`）。
+14. 逐个尝试 `ctx.llm.stream(realOptions)`；`isUnavailable` 失败 → 拉黑 + `retry` 日志 + 换下一个；其他错误 → `serve-error` 日志 + 抛出。
+15. 成功 → `served` 日志 + 记 `state.current`。
+
+## 4. Config 字段清单（cordis.patch.yml）
+
+`enabled` / `classifier{provider,model,maxOutputTokens,timeoutMs,maxInputBytes,temperature,candidates[]}` / `fallbackModel` / `onClassifyFailure` / `routes[]{when{domain,difficulty,feature},use}` / `excludeModels[]` / `costAware` / `switching{stickyTurns,sameProviderPreferred}` / `costEstimate{inputTokens,outputTokens,usdToCny}` / `priceService` / `retryOnUnavailable` / `maxModelRetries` / `diagnostics` / `diagnosticsKeep` / `tags{}` / `roles{}`（兼容别名）
+
+## 5. 标签体系（DEFAULT_TAGS / patch 的 tags）
+
+- 领域：`coding-fast` `coding-deep` `reasoning` `writing` `tool` `general`
+- 特性：`visual`（看图，排除纯文本 ds-v4-pro/glm-5.3）、`drawing`（SVG/前端代码绘图，鹈鹕榜 MiniMax-M4 8.89 全球第一；代际倒退 Qwen3.8-Max>Qwen4-Max、GLM-5.3>GLM-5.4；画图 effort 拉 max）
+- `long-context` `realtime` `cheap-batch`；兼容 `flash`/`balanced`/`pro`
+- 数据来源：AA II v5.0.2、DataLearner、LMArena WebDev/Coding、Design Arena、Vibe Code Bench、鹈鹕自行车 SVG 榜（tihu.app）、TokenHub/智谱等官方定价页。**厂商自吹不算能力依据**；"是否支持图片输入"是客观规格。
+- 版本口径：1017 是上一代、官方已下线但第三方仍留；1214 别名 `deepseek-flash` 排前，版本感知选最新。
+
+## 6. 已修 bug 清单（根因 → 修法，勿重犯）
+
+| # | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | "classification failed" 永远失败、日志空 | `classify()` 是 async generator 却用 `return`，调用方 for-await 拿不到 return 值 | 改普通 `async` 函数 + 直接 `await` |
+| 2 | 长上下文轮分类器输出空 | `buildInput` 塞整个会话历史，thinking 模型 256 token 全吃 reasoning（`finish:max-tokens`） | 只取当前用户消息 + 短指令带摘要；`maxOutputTokens` 1024 |
+| 3 | "分类失败但静默用 flash" 掩盖问题 | `onClassifyFailure: fallback` | 改 `error` 严格模式 |
+| 4 | 算桥/小米等通道候选不存在 | 硬编码模型 id | 通道内 `@flash` 优先 + 配置候选兜底 |
+| 5 | 402 "API 密钥无效" | key 有效但 scope 无某模型（403002），未纳入 `isUnavailable` | 403 模型权限词 + 拉黑重试 |
+| 6 | 辅助请求被分类、撑爆输入 | `agent-default-model` 是 auto-router，内部调用全进 adapter | `purpose` 快路径 + aux 降级 |
+| 7 | `Cannot read properties of undefined (reading 'stickyTurns')` | 重构删了 `switching` 定义但 `decideWithCost` 仍读 | 补回 schema/resolveConfig；并统一 `decideWithCost` 返回字符串 |
+| 8 | 画图轮被压回 hy4-flash | 能力标签被 `difficulty` 成本逻辑否决 | `generative` 分类器字段 + `capability-override` |
+| 9 | "写入 SVG" 花 514K tok | 分类器把带 SVG 约束的保存操作误标 drawing → override 强推 thinking 旗舰，18 个 step 过度工程 | `drawing` 定义收紧 + `generative` 门槛，**判断交给分类器，不用关键词** |
+| 10 | 第一轮画图用最便宜 hy4-flash（33K），写文件却上旗舰 | `buildInput` 取"最后一条 user-role 消息"命中 `skill-catalog`(form:catalog) 注入 → 误判 general/1 | 筛选 `kind==='user' && !form` |
+| 11 | 模式 `hy4` 命中 `hy4-flash` | 纯子串匹配 | 精确 id 优先，再版本感知 |
+| 12 | `z.record` / `z.optional` 报错 | schemastery 3.20 用 `z.dict` / 字段默认可选 | 改用 `z.dict`，缺省字段省略 |
+| 13 | `INVALID_MODEL_INFO` / compaction 无 contextWindow | 虚拟 adapter `resolveModel` 返回真实 provider 元数据 | 返回自己的身份 + 借用 `contextWindow` |
+| 14 | 日志乱码（`"闇€瑕佸皢..."`） | 分类器 reason 中文被错误编码 | **未修**（仅影响日志可读性） |
+
+## 7. DSH API 硬约束清单（查证过的，勿假设）
+
+- `ctx.llm.prepareCall(config, signal, configure?)` 第三参可纯函数选 controls；`call.stream(options)` 要求 options 的 call config 与 prepared 完全一致（`callConfigEquals`），否则 `INVALID_PREPARED_CALL`。
+- `LlmAdapter` 只需实现 `stream()`；`listModels`/`resolveModel`/`providerInfo` 可覆盖；`resolveModel` 返回的 `provider`/`id` 必须与请求完全一致（否则 `INVALID_MODEL_INFO`）；compaction 要求 `context.contextWindow` 正整数。
+- `ctx.llm.listModels(provider)` 读的是 adapter 实际加载的 catalog（profile 配的 `models:` 会替换 pi-ai installed catalog）。"允许调用列表"就是它——用户不想用的模型从列表拿掉即可，插件只在列表内路由。
+- `agent/request-error` 只能返回 `{kind:'retry'}` 用**同一模型**重放，不能换模型 → 换模型必须在 adapter 层 `stream()` 自己重试。
+- `subagentModelSelection` 设置默认 `enabled:false`；`allowedRoutes()`/`defaultRoute()` 是 `dsh-tool-subagent` **工具层**的授权校验；`ctx.subagents.startActivation()` 直接调用时 manager 只做 `llm.resolveCallConfig` 校验，**不经过 allowlist** → 插件可完全控制子 agent 模型（方案 2 的依据）。
+- `SubagentActivationSpec`：`provider`/`label`/`name?`/`childId?`/`agentOptions?`/`delivery`/`signal`；`agentOptions` 需 provider 有 `capabilities.agentOptions`。
+- 子 agent 是独立 session/agent，结果经 completion notice 送父 inbox，**异步**，不能塞进 `stream()` 的 chunk 流。
+- **adapter 层不适合做编排**（`stream()` 契约是响应单次请求返回流，等子 agent 会阻塞/死锁）。
+- 会话日志 assistant `source` 记 `auto-router/<通道>`，不记真实模型；真实模型看 route-log `served` 或 identity 提示行。
+- `runtime-context`/`skill-catalog`/`agent-instructions`/`time-context` 注入的 user 消息分别带 `form: snapshot/catalog/instructions/snapshot`，`kind` 各异；真正用户输入 `kind:'user'` 且无 `form`。
+
+## 8. 待办：方案 2 编排层（用户已确认"需要"）
+
+动机：**"有人许愿式编程"**——一条消息含简单编程/复杂编程/绘图/写作/多模态读取，应自动拆给不同模型。
+
+### 8.1 架构清单（分层，逐项确认后再写代码）
+
+1. **触发点**：新增**会话层扩展点**（`agent/inbox/inserted` 或 `agent/pre-step`），**不在 adapter `stream()` 里**。
+2. **分类器 schema 扩展**：输出加 `subtasks: [{ label, domain, features, difficulty }]`；单任务时为空数组（保持现有行为完全不变）。
+3. **拆分决策**：`subtasks.length > 1` 才编排；要定义"什么算可拆"（独立可并行、结果可汇总）。
+4. **子 agent 启动**：`ctx.subagents.startActivation()`，每个带 `agentOptions`（`pickTag` → `resolveModelInChannel` 选出的模型），经 `llm.resolveCallConfig` 校验；不受 `subagentModelSelection` allowlist 限制，README 要说明。
+5. **结果回灌**：completion notice → 父 inbox → 模型汇总；决定 `delivery` 策略。
+6. **主请求怎么办**：拆派时主请求是照发、发轻量回复、还是用 `agent/pre-step` 拒绝 + `followup` 注入？**待定**（DSH 没有干净的"不调模型直接结束一轮"接口）。
+7. **降级**：分类失败/部分子任务失败不能拖垮整轮；子 agent 失败沿用现有 `isUnavailable`/换候选思路。
+8. **成本与缓存**：N 个子 agent = N 份独立上下文，缓存不共享，成本明显上升；要用价格表估算并设上限/开关。
+9. **goal / 委派深度 / 取消 / 凭据**：复用 `SubagentActivationSpec` 原生机制；与现有 goal 续跑规则不冲突。
+10. **诊断日志**：新增 `dispatch`/`subtask-done` 等事件；500 条限额不变。
+11. **配置**：新增 `orchestration{enabled, maxSubagents, ...}` 字段，写进 README。
+12. **与现有决策的兼容**：§2 全部条目仍成立（尤其"每轮重新分类""能力标签""身份真实""严格失败""按通道自适应"）。
+
+### 8.2 前置验证（写代码前）
+
+- 跑混合任务测试 prompt（省钱版：只出分派计划、不执行），确认当前"单一分类"现状，日志应是一条 `decision` + 一个 `tag` + 一个 `selected`。
+- 确认 `agent/pre-step`/`agent/inbox/inserted` 在**虚拟 adapter 场景下**能否安全驱动子 agent（只读查证，不改 profile）。
+
+## 9. 验证方法
+
+- 测试 prompt 套路：任务描述 + "路由测试，请不要真的执行，只回复'收到'"；出字即停省 token。
+- 日志：`D:\Yiduo\dsh_home_dev\auto-router\route-log.jsonl`；会话日志 zstd 用 `node:zlib` 解压。
+- 每次改代码后：`node --check`（用 Electron `ELECTRON_RUN_AS_NODE=1`）、Config schema 实测、标签解析 probe、commit + push + `remove_bundle`/`install_bundle` 重装；**必须开新会话**（旧 agent 内存里是旧代码）。
+- 安装结果看 `application: applied`；better-sidebar 的 `ERR_PACKAGE_PATH_NOT_EXPORTED` 警告是既有问题，与本插件无关。
+
+## 10. 发布状态
+
+- GitHub 仓库已建、源码已 push；bundle 已装进 desktop profile 并激活。
+- README 为中文；社区发布前可补英文版安装说明。
+- 图标：`icon.svg` 是正式图标；`icon-router.svg`/`icon-dispatch.svg` 为测试产物（分叉路由造型，比原文件夹图标贴题），可择一替换。
