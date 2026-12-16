@@ -7,7 +7,7 @@
           provider: tencent-cloud
           model: hy4-flash
           maxOutputTokens: 1024           # 给 thinking 模型的思考留空间，否则 JSON 被思考吃掉
-          timeoutMs: 6000
+          timeoutMs: 12000              # 正常分类 1-3s；慢通道/thinking 留余量，不影响正常体验
           maxInputBytes: 12000
           temperature: 0
           # 跨通道兜底候选（通常不用：分类器优先用所选通道内的 flash 模型）

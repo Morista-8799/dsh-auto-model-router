@@ -84,7 +84,7 @@ export const Config = z.object({
     provider: z.string().default('tencent-cloud'),
     model: z.string().default('hy4-flash'),
     maxOutputTokens: z.number().min(16).max(4096).default(1024),
-    timeoutMs: z.number().min(100).max(30000).default(6000),
+    timeoutMs: z.number().min(100).max(60000).default(12000),
     maxInputBytes: z.number().min(256).default(12000),
     temperature: z.number().default(0),
     candidates: z.array(routeSchema).default([]),
@@ -143,7 +143,7 @@ function resolveConfig(raw) {
     classifier: {
       candidates: candidates.map(x => ({ provider: x.provider, model: x.model })),
       maxOutputTokens: clampInt(c.classifier?.maxOutputTokens, 16, 4096, 1024),
-      timeoutMs: clampInt(c.classifier?.timeoutMs, 100, 30000, 6000),
+      timeoutMs: clampInt(c.classifier?.timeoutMs, 100, 60000, 12000),
       maxInputBytes: clampInt(c.classifier?.maxInputBytes, 256, 1024 * 1024, 12000),
       temperature: typeof c.classifier?.temperature === 'number' ? c.classifier.temperature : 0,
     },
@@ -230,19 +230,12 @@ function resolveModelInChannel(config, provider, spec, availableIds) {
 
 function classifierSystemPrompt() {
   return [
-    'You are a task classifier. Output ONLY one JSON object, no prose, no Markdown fences. Emit the JSON immediately; do NOT reason step by step in your output.',
-    'Schema: {"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1,"clarity":"high|medium|low","effort":"low|high|max","features":["image"],"reason":"short"}',
-    'difficulty: 1-2 trivial, 3 moderate, 4-5 hard/long-horizon.',
-    'clarity: high = self-contained; low = vague pronouns ("it/this/XX") depending on earlier turns.',
-    'effort: low for trivial/vague, high for moderate, max for hard architecture/deep reasoning.',
-    `features (array, zero or more of ${FEATURES.join(', ')}):`,
-    '  image = the task needs UNDERSTANDING an attached/provided image (not generating one).',
-    '  drawing = the task asks to DRAW/generate an image, SVG, chart, UI mockup, or front-end visual by writing code.',
-    '  long-context = large documents/codebases must be held in context.',
-    '  realtime = user needs a fast interactive answer.',
-    '  cheap = simple bulk/offline work where cost dominates.',
-    `Allowed domains: ${DOMAINS.join(', ')}. Allowed efforts: ${EFFORTS.join(', ')}.`,
-    'Judge ONLY the supplied task text; do not answer the task.',
+    'Reply with ONE JSON object only. No thinking, no prose, no fences. Output the JSON as your first token.',
+    '{"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1-5,"clarity":"high|medium|low","effort":"low|high|max","features":[],"reason":"short"}',
+    'difficulty: 1-2 trivial, 3 moderate, 4-5 hard/long-horizon. clarity low = vague pronouns depending on earlier turns.',
+    'effort: low trivial/vague, high moderate, max hard architecture/deep reasoning.',
+    `features (0+ of ${FEATURES.join(', ')}): image=understand an attached image; drawing=draw SVG/UI/chart by code; long-context=large docs; realtime=fast interactive; cheap=bulk/offline.`,
+    'Judge ONLY the supplied task text. Do not answer it.',
   ].join('\n')
 }
 
