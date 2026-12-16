@@ -130,6 +130,7 @@ $DSH_HOME/auto-router/route-log.jsonl
 - 子 agent 的**并行数量上限**、**递归深度**由 DSH 设置页"子智能体"的 `maxActiveSubagents`/`maxDepth` 管理；触顶时 `ACTIVATION_LIMIT_REACHED` 只记日志、聚合已启动的部分，优雅降级。
 - 子 agent 的**默认模型**（继承亲 agent / 用户指定 / agent 指定）由官方 `subagentModelSelection` 设置管理。设置未启用时插件**完全不指定**子模型，让官方默认路由或亲 agent 继承生效；设置启用时插件只在 `allowedModels` 白名单内、按能力标签挑选（属于"agent 指定"，受白名单约束）。
 - 用户显式说"开 X 个 subagent"只会让分类器输出更多子任务，**不会绕过**官方设置的上限。
+- 插件**自己接管**"由 agent 决定"这一档：子任务按能力标签在**所选通道**内自由挑选模型（用户选 Auto/某通道即意味着授权插件在该通道内路由）。如果你额外开了官方"子模型选择"设置并加白名单，插件会被白名单收紧；否则插件完全接管这一档。
 
 约束与降级：
 - 子 agent 用 `spawn` 后端（独立上下文，不继承父会话），所以每个子任务都要自包含描述。

@@ -390,21 +390,39 @@ function pickTag(config, classification) {
 }
 
 /**
- * Choose a child route ONLY within the official `subagentModelSelection`
- * allowlist for the selected channel. Returns undefined when the setting is
- * disabled or no tag pattern matches, so the official default route (or parent
- * inheritance) applies. The plugin never bypasses the user's setting.
+ * Choose a child route for one subtask.
+ *
+ * The plugin acts as an "agent" for child-model selection — this is the
+ * official principle the user asked us to take over. Behavior:
+ *   - If official `subagentModelSelection.allowedRoutes()` returned a list,
+ *     stay strictly inside it (bounded allowlist branch) and pick by capability.
+ *   - Otherwise the plugin freely picks inside the SELECTED channel's catalog
+ *     (bounded by the user's Auto/Provider choice and availableIds).
+ * Returns undefined on no suitable match so the official default route/parent
+ * inheritance kicks in.
  */
-function chooseChildRoute(allowedRoutes, config, targetProvider, tag) {
-  if (!Array.isArray(allowedRoutes)) return undefined
-  const ids = allowedRoutes
-    .filter(r => r && r.provider === targetProvider && typeof r.model === 'string')
-    .map(r => r.model)
-  if (!ids.length) return undefined
-  const patterns = config.tags[String(tag).replace(/^@/, '')] || []
+function chooseChildRoute(allowedRoutes, config, targetProvider, tag, availableIds) {
+  const tagName = String(tag).replace(/^@/, '')
+  const patterns = config.tags[tagName] || []
+
+  // Official allowlist: stay strictly inside it.
+  if (Array.isArray(allowedRoutes)) {
+    const ids = allowedRoutes
+      .filter(r => r && r.provider === targetProvider && typeof r.model === 'string')
+      .map(r => r.model)
+    for (const pattern of patterns) {
+      const p = String(pattern).toLowerCase()
+      const hit = ids.find(id => id.toLowerCase().includes(p))
+      if (hit) return { provider: targetProvider, model: hit }
+    }
+    return undefined
+  }
+
+  // No official allowlist: plugin freely picks within the SELECTED channel.
+  const candidates = availableIds || []
   for (const pattern of patterns) {
     const p = String(pattern).toLowerCase()
-    const hit = ids.find(id => id.toLowerCase().includes(p))
+    const hit = candidates.find(id => id.toLowerCase().includes(p))
     if (hit) return { provider: targetProvider, model: hit }
   }
   return undefined
@@ -601,19 +619,17 @@ export function apply(ctx, rawConfig) {
   const runOrchestration = async (parent, signal, targetProvider, candidatePool, subtasks, sessionId) => {
     const subagents = ctx.get('subagents')
     if (!subagents || !parent || !Array.isArray(subtasks) || !subtasks.length) return null
-    // Respect the OFFICIAL setting: `subagentModelSelection` owns the child
-    // model policy (inherit parent / user default / agent-specified allowlist)
-    // and `maxActiveSubagents` owns the parallelism cap. We add no cap and no
-    // model choice of our own.
+    // PLUGIN TAKES OVER the "agent decides" branch of the official principle,
+    // but stays bounded by the user's Auto/channel choice AND (if the user
+    // enabled it) the official allowedModels allowlist.
+    // No self-made cap: `maxActiveSubagents` owns the parallelism limit.
     const modelSelection = ctx.get('subagentModelSelection')
     let allowedRoutes
     try { allowedRoutes = modelSelection?.allowedRoutes() } catch { allowedRoutes = undefined }
-    // allowedRoutes === undefined => setting disabled: do NOT choose a child
-    // model, let the official default route / parent inheritance apply.
     const activations = []
     for (const t of subtasks) {
       const tag = pickTag(config, { domain: t.domain, features: t.features, difficulty: t.difficulty, clarity: 'high' })
-      const agentOptions = chooseChildRoute(allowedRoutes, config, targetProvider, tag)
+      const agentOptions = chooseChildRoute(allowedRoutes, config, targetProvider, tag, candidatePool)
       try {
         const act = await subagents.startActivation({
           provider: config.orchestration.provider,

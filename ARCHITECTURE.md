@@ -43,7 +43,7 @@
 13. **只认真正的用户消息**：`buildInput` 筛选 `source.kind === 'user' && !source.form`。DSH 注入的 `skill-catalog`(catalog)、`agent-instructions`(instructions)、`runtime-context`/`time-context`(snapshot) 一律排除——它们曾导致第一轮把 skill 目录当任务、误判 `general/1` 用最便宜模型画图标。
 14. **诊断日志**：固定 500 条滚动文件，**默认开**（用户："方便调试，500 条限额不会大"）。事件：`enter/decision/served/aux/retry/serve-error/follow-up/capability-override/classify-error/classify-unparseable/classify-empty/classify-aborted/classify-throw/dispatch/dispatch-error/orchestration-done/orchestration-timeout/classify-cached`。
 15. **方案 2 编排层已实现**（见 §8）。动机原话："有人许愿式编程"——一条消息含多种子任务，应自动拆给不同模型。**用户已批准改架构**（2026-12-16）。
-16. **不重复造轮子（用户明确要求）**：子 agent 的**数量上限**与**模型策略**（继承亲 agent / 用户指定 / agent 指定）全部交给 DSH 官方设置（`dsh-subagent` 的 `maxActiveSubagents`、`subagentModelSelection` 的 `enabled`/`allowedModels`/`defaultModel`，设置页 `dsh-client-ui-settings-subagent`）。插件**不自定上限、不绕过白名单**：设置未启用时不指定子模型，启用时只在 `allowedRoutes()` 内按能力标签挑。
+16. **不重复造轮子（用户明确要求）**：子 agent 的**数量上限**交给官方 `maxActiveSubagents`。**模型策略上，插件接管"由 agent 决定"这一档**（用户原话）——按能力标签在所选 Auto 通道内自由挑选（用户的通道选择即界定了插件的自由度）。若用户额外开启官方 `subagentModelSelection` 并配置 `allowedModels` 白名单，插件会被白名单进一步收紧；否则插件完全自主选择。
 17. **goal 方案（用户提出）**：许愿式编程、多阶段/多轮需不同能力的任务 → 分类器输出 `goal`（objective），插件 `ctx.goals.create()`，交给 DSH 原生 `dsh-goal-round-driver` 分轮驱动。每轮 `<goal_round>` 消息成为分类器输入，故每轮可换模型；缓存共享、顺序依赖天然成立。**goal 优先于 subtasks**。
 16. 用户环境规则：工作区文件洁癖、临时文件放 `.tmp` 并清理、文件只退休不删、及时 git commit、改动删信息要另处记下、本机有 RapidOCR 省 token。
 
@@ -91,7 +91,7 @@
 | 5 | 402 "API 密钥无效" | key 有效但 scope 无某模型（403002），未纳入 `isUnavailable` | 403 模型权限词 + 拉黑重试 |
 | 6 | 辅助请求被分类、撑爆输入 | `agent-default-model` 是 auto-router，内部调用全进 adapter | `purpose` 快路径 + aux 降级 |
 | 7 | `Cannot read properties of undefined (reading 'stickyTurns')` | 重构删了 `switching` 定义但 `decideWithCost` 仍读 | 补回 schema/resolveConfig；并统一 `decideWithCost` 返回字符串 |
-| 15 | 编排层绕过官方设置自造 `maxSubagents`、直接给 `agentOptions` 指定子模型 | 把"startActivation 不经 allowlist"误当成优势 | 删自造上限/数量字段；改读 `subagentModelSelection.allowedRoutes()`，未启用则不传 agentOptions；`ACTIVATION_LIMIT_REACHED` 优雅降级 |
+| 15 | 误将官方 `subagentModelSelection` 设置当成"启用则允许插件选、不启用则禁用插件选"的开关，导致用户不开设置就完全禁用插件能力 | 把顾问插件自废武功、放弃"agent 指定"档 | 删数量上限给官方；插件在 Auto 通道内自由选模型（用户通道选择≥插件授权），仅受官方白名单（若启用）收紧 |
 | 8 | 画图轮被压回 hy4-flash | 能力标签被 `difficulty` 成本逻辑否决 | `generative` 分类器字段 + `capability-override` |
 | 9 | "写入 SVG" 花 514K tok | 分类器把带 SVG 约束的保存操作误标 drawing → override 强推 thinking 旗舰，18 个 step 过度工程 | `drawing` 定义收紧 + `generative` 门槛，**判断交给分类器，不用关键词** |
 | 10 | 第一轮画图用最便宜 hy4-flash（33K），写文件却上旗舰 | `buildInput` 取"最后一条 user-role 消息"命中 `skill-catalog`(form:catalog) 注入 → 误判 general/1 | 筛选 `kind==='user' && !form` |
@@ -122,7 +122,7 @@
 1. **触发点**：`agent/created` → `agent.ctx.on('agent/pre-step', waterfall)`。**关键理由**（子 agent 调研查证）：pre-step 是 await 的 waterfall、`payload.agent` 即 parent、`payload.signal` 即 turn signal，且能改写 `decision.messages` 在 `buildRequest` 之前落成 user/message 作为本轮输入；adapter `stream()` 的 loop-built request 是 deep-frozen，**禁止改写**。
 2. **分类器 schema 扩展**：输出加 `subtasks: [{label,domain,features,difficulty,prompt}]`（`prompt` 自包含）；单任务时 `[]`。
 3. **拆分决策**：`subtasks.length >= minSubtasks`（默认 2）且 `orchestration.enabled`。
-4. **子 agent 启动**：`ctx.subagents.startActivation({ provider:'spawn', label, parent, prompt, agentOptions?, delivery:'caller', signal })`。**遵循官方设置**：`ctx.get('subagentModelSelection')?.allowedRoutes()` 未启用 → 不传 `agentOptions`（官方 defaultModel / 继承亲 agent 生效）；启用 → `chooseChildRoute()` 只在 `allowedRoutes` 白名单内按能力标签挑（agent 指定）。**数量上限交给官方 `maxActiveSubagents`**，`ACTIVATION_LIMIT_REACHED` 记日志并停止继续启动。
+4. **子 agent 启动**：`ctx.subagents.startActivation({ provider:'spawn', label, parent, prompt, agentOptions?, delivery:'caller', signal })`。**插件接管"由 agent 决定"档**：`chooseChildRoute(allowedRoutes, config, targetProvider, tag, candidatePool)` 按能力标签在该 Auto 通道的 `candidatePool` 内挑模型（自由档），若用户开启了官方 `subagentModelSelection` 则进一步被 `allowedModels` 白名单收紧。**数量上限交给官方 `maxActiveSubagents`**，`ACTIVATION_LIMIT_REACHED` 记日志并停止继续启动。
 5. **结果回灌**：`delivery:'caller'` 不发 settlement notice；插件 `await Promise.allSettled(act.result)`，聚合文本后追加一条 user message 到 `decision.messages`，由主模型汇总。
 6. **主请求**：照常发（adapter 转发），但本轮 messages 已含聚合结果 → 主模型做汇总。分类结果由 pre-step 缓存（`state.pending` + `currentTurnKey`(消息 id)），adapter `stream()` 读缓存不重复分类；缓存未命中则自己分类兜底。
 7. **降级**：启动失败/超时/无 parent → 记日志、dispose 已启动的、`return null` → 正常单模型路径；不拖垮整轮。
