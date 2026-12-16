@@ -28,9 +28,10 @@
         priceService: true
         retryOnUnavailable: true
         maxModelRetries: 3
-        # 诊断日志（默认关）：开启后写 $DSH_HOME/auto-router/route-log.jsonl，
-        # 固定保留最近 500 条（约 30KB，不会随时间膨胀）。测试/排障时设 true。
-        diagnostics: false
+        # 诊断日志（默认开）：写 $DSH_HOME/auto-router/route-log.jsonl，
+        # 固定保留最近 500 条（约 30KB，不会随时间膨胀）。排障时看这个文件。
+        # 不需要时设 false 即可完全关闭。
+        diagnostics: true
         diagnosticsKeep: 500
         # 能力标签（domain×特性），按所选通道实际提供的模型解析，版本感知（1214>1017）。
         # 完整默认值在 index.js DEFAULT_TAGS；这里可覆盖任一标签的候选优先级。

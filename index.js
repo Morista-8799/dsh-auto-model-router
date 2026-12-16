@@ -114,7 +114,7 @@ export const Config = z.object({
   retryOnUnavailable: z.boolean().default(true),
   maxModelRetries: z.number().min(0).max(5).default(3),
   // Diagnostics: rolling route log (fixed size, default OFF).
-  diagnostics: z.boolean().default(false),
+  diagnostics: z.boolean().default(true),
   diagnosticsKeep: z.number().min(1).max(5000).default(500),
   // Capability tags resolved against the SELECTED channel's live catalog.
   // Keys are tag names; values are ordered id patterns (substring, lowercase).
@@ -158,7 +158,7 @@ function resolveConfig(raw) {
     priceService: c.priceService !== false,
     retryOnUnavailable: c.retryOnUnavailable !== false,
     maxModelRetries: clampInt(c.maxModelRetries, 0, 5, 3),
-    diagnostics: c.diagnostics === true,
+    diagnostics: c.diagnostics !== false,
     diagnosticsKeep: clampInt(c.diagnosticsKeep, 1, 5000, 500),
     tags: { ...DEFAULT_TAGS, ...(c.tags && typeof c.tags === 'object' ? c.tags : {}), ...(c.roles && typeof c.roles === 'object' ? c.roles : {}) },
   }
