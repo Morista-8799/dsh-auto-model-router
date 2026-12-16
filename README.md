@@ -62,7 +62,7 @@ routes:                            # 显式覆盖（可选），大部分情况�
 | `costAware` / `costEstimate.*` / `priceService` | 成本感知切换（见下） |
 | `retryOnUnavailable` / `maxModelRetries` | 幽灵模型（provider 列出但已下线/无权限）失败时自动换模型重试（默认开，最多 3 次） |
 | `diagnostics` / `diagnosticsKeep` | 诊断日志开关（默认开）；写固定大小滚动日志，默认保留最近 500 条 |
-| `orchestration.{enabled,provider,minSubtasks,timeoutMs,useGoal}` | 编排层（默认开）：混合任务生成 goal 或子任务；**子 agent 数量上限与模型策略由 DSH 官方设置管理** |
+| `orchestration.{enabled,provider,minSubtasks,timeoutMs,useGoal,maxGoalRounds}` | 编排层（默认开）：混合任务生成 goal 或子任务；官方控制子 agent 数量；**同任务同通道只编排一次；自动 goal 默认最多 8 轮** |
 
 ### 路由设计：不同活交给不同模型（核心）
 
@@ -133,6 +133,8 @@ $DSH_HOME/auto-router/route-log.jsonl
 - 插件**自己接管**"由 agent 决定"这一档：子任务按能力标签在**所选通道**内自由挑选模型（用户选 Auto/某通道即意味着授权插件在该通道内路由）。如果你额外开了官方"子模型选择"设置并加白名单，插件会被白名单收紧；否则插件完全接管这一档。
 
 约束与降级：
+- **续步不会重新拆任务**：同一个用户任务在同一通道已完成一次派发后，后续 agent step 即使再次得到同样的分类，也不会重新起子 agent（日志记 `orchestration-skip`）。用户显式重试或切换通道才允许新一轮派发。
+- **自动创建的 goal 默认最多 8 轮**（`orchestration.maxGoalRounds`），防失控循环；只限制插件自动新建的目标，不改用户既有目标或 DSH 全局设置。
 - 子 agent 用 `spawn` 后端（独立上下文，不继承父会话），所以每个子任务都要自包含描述。
 - `timeoutMs` 默认 180s，超时或任一子任务失败只记日志，聚合已有的部分；整体不可用时**降级到单模型正常路径**，不会拖垮本轮。
 - N 个子 agent = N 份独立上下文，**缓存不共享、成本明显上升**；不需要时把 `orchestration.enabled` 设为 false。
@@ -170,4 +172,4 @@ $DSH_HOME/auto-router/route-log.jsonl
 
 ## 版本
 
-插件版本 `0.2.1`。目标 DSH `^0.3.0-rc.2`（经 `Runtime.getVersion` 核实）。调研快照：2026-12-16。
+插件版本 `0.2.2`。目标 DSH `^0.3.0-rc.2`（经 `Runtime.getVersion` 核实）。调研快照：2026-12-16。

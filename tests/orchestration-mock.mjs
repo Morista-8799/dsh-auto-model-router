@@ -89,9 +89,11 @@ assert.equal(typeof plugin.Config, 'function')
 
 const goalState = {
   value: undefined,
+  createRequests: [],
   get: () => goalState.value,
   create: (_agent, req) => {
-    goalState.value = { phase: 'active', id: 'goal-1', maxGoalRounds: 256, objective: req.objective }
+    goalState.createRequests.push(req)
+    goalState.value = { phase: 'active', id: 'goal-1', maxGoalRounds: req.maxGoalRounds ?? 256, objective: req.objective }
     return goalState.value
   },
 }
@@ -205,6 +207,7 @@ let result = await preStep({
 }, next)
 assert.equal(result.kind, 'enter')
 assert.ok(goalState.value, 'goal created by pre-step')
+assert.equal(goalState.createRequests[0].maxGoalRounds, 8, 'auto-created goals are capped against unattended spending')
 assert.equal(activations.length, 0, 'a goal must not be run as parallel subtasks')
 
 // The next goal round carries the previous assistant's report. The input to
@@ -272,6 +275,29 @@ for (const activation of activations) {
 const injected = result.messages.at(-1)
 assert.match(injected.content[0].text, /child result: SVG/)
 assert.match(injected.content[0].text, /child result: Tiny code/)
+
+// A follow-up agent STEP must not respawn the same task. Later steps can still
+// produce the same classification JSON (this is not a mock of a static parse).
+const twoLowTasks = {
+  domain: 'coding', difficulty: 3, features: [], effort: 'low', goal: null,
+  subtasks: [
+    { label: 'Tiny A', domain: 'coding', features: [], difficulty: 1, prompt: 'Fix one indent.' },
+    { label: 'Tiny B', domain: 'coding', features: [], difficulty: 1, prompt: 'Change one variable name.' },
+  ],
+}
+classifierResponses.push(twoLowTasks, twoLowTasks)
+classifierCalls = classifierResponses.length - 2
+const beforeRepeatedStep = activations.length
+const sameUserStep = {
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent: childAgent,
+  messages: [{ ...original, id: 'human-2' }],
+  signal: new AbortController().signal,
+}
+await preStep(sameUserStep, next)
+assert.equal(activations.length, beforeRepeatedStep, 'the SAME user step must not delegate again')
+await preStep(sameUserStep, next)
+assert.equal(activations.length, beforeRepeatedStep, 'nor should a later agent STEP create another pair')
 
 // A human prompt that arrives after a goal continuation is the new task; it
 // must not be shadowed by a historical goal-round message elsewhere in history.

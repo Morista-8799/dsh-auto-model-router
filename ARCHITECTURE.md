@@ -109,6 +109,7 @@
 | 20 | 超时丢掉已经完成子任务 / 排除列表没生效 / balanced 标签少 `@` | 只读最终 allSettled；resolveModelInChannel 没看 exclude；spec 格式错误 | 增量保留 observed result；exclude 精准过滤；`@balanced`；空 catalog/空目标字符串显式失败 |
 | 21 | 价高模型总排在候选首位，价格表仅用于换模型；无日期 `deepseek-flash` 被 1017 比掉 | `resolveModelInChannel` 早退首个 pattern；`versionOf` 给裸别名 0 | 难度 1–3 reasoning/writing 走 `-value` 标签，在候选内按每轮估算人民币费用排序；硬能力标签不强行降级；已知 Flash 别名映射 1214，查价走该 provider 自有 1214 行 |
 | 22 | 只有少量候选的中转站持续调用失效模型，`upstream_unavailable` 不回退 | 只认少数 model-not-found 类错误；usage 元数据曾被视为已开始输出 | 识别 503 上游无渠道与 code_plan 变体，未输出正文才换模型；元数据先缓冲、失败即丢弃，成功才交给下游；辅助请求也绕开本会话黑名单 |
+| 23 | 同一用户请求在 agent 后续 step 里反复各派 2 个子 agent，累计扩增上下文并请烧钱 | 将"每步重新分类"误当作"每步都可重新编排"，没有 task idempotency guard | 一次性委派键为用户任务 id 加目标通道，**在 await 启动孩子之前**就预占；后续 step 即使仍给出同样 subtasks 也必须跳过；显式重试或换通道才允许新轮次。插件自动 goal 额外传入 `maxGoalRounds` 默认 8（原生官方默认 256），只限自建目标 |
 
 ## 7. DSH API 硬约束清单（查证过的，勿假设）
 

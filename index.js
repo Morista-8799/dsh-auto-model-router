@@ -136,6 +136,9 @@ export const Config = z.object({
     minSubtasks: z.number().min(2).max(8).default(2),
     timeoutMs: z.number().min(1000).max(600000).default(180000),
     useGoal: z.boolean().default(true),
+    // Only goals this plugin creates automatically. The DSH-wide default 256
+    // is not an acceptable unattended spend limit.
+    maxGoalRounds: z.number().min(1).max(256).default(8),
   }).default({}),
   // Capability tags resolved against the SELECTED channel's live catalog.
   // Keys are tag names; values are ordered id patterns (substring, lowercase).
@@ -191,6 +194,7 @@ function resolveConfig(raw) {
       minSubtasks: clampInt(c.orchestration?.minSubtasks, 2, 8, 2),
       timeoutMs: clampInt(c.orchestration?.timeoutMs, 1000, 600000, 180000),
       useGoal: c.orchestration?.useGoal !== false,
+      maxGoalRounds: clampInt(c.orchestration?.maxGoalRounds, 1, 256, 8),
     },
     tags: { ...DEFAULT_TAGS, ...(c.tags && typeof c.tags === 'object' ? c.tags : {}), ...(c.roles && typeof c.roles === 'object' ? c.roles : {}) },
   }
@@ -1340,7 +1344,10 @@ export function apply(ctx, rawConfig) {
         if (config.orchestration.enabled && classification?.goal && goalService
             && (!existingGoal || existingGoal.phase === 'complete')) {
           try {
-            const created = goalService.create(payload.agent, { objective: classification.goal })
+            const created = goalService.create(payload.agent, {
+              objective: classification.goal,
+              maxGoalRounds: config.orchestration.maxGoalRounds,
+            })
             appendRouteLog(config, {
               event: 'goal-created', session: sessionId, channel: targetProvider,
               objective: classification.goal.slice(0, 300),
@@ -1358,8 +1365,25 @@ export function apply(ctx, rawConfig) {
         // parallelism limit. An explicit "开 X 个 subagent" simply produces more
         // subtasks; the official ACTIVATION_LIMIT_REACHED degrades gracefully.
         const subtasks = classification?.goal ? [] : classification?.subtasks || []
-        if (config.orchestration.enabled && !classification?.goal
-            && subtasks.length >= config.orchestration.minSubtasks) {
+        const canOrchestrate = config.orchestration.enabled
+          && !classification?.goal && subtasks.length >= config.orchestration.minSubtasks
+        const alreadyOrchestrated = key !== null
+          && state.orchestrationKey === key && state.orchestrationChannel === targetProvider
+        if (canOrchestrate && (!key || alreadyOrchestrated)) {
+          // Each individual STEP reclassifies; re-dispatching for each such
+          // step repeatedly spawns the same children and appends their output,
+          // creating a cost-amplifying self-loop. Once per user turn+channel.
+          appendRouteLog(config, {
+            event: 'orchestration-skip', session: sessionId, channel: targetProvider,
+            key: key ?? null, reason: key ? 'already orchestrated this turn' : 'no current-task idempotency key',
+          })
+          return next()
+        }
+        if (canOrchestrate) {
+          // Reserve the task BEFORE awaiting child activations, so concurrent
+          // or later steps cannot start the same delegation a second time.
+          state.orchestrationKey = key
+          state.orchestrationChannel = targetProvider
           const aggregated = await runOrchestration(
             payload.agent, payload.signal, targetProvider, candidatePool, subtasks, sessionId,
           )
