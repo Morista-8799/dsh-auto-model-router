@@ -252,15 +252,13 @@ function classifierSystemPrompt() {
 }
 
 function buildInput(messages) {
-  // Current turn is the task. For SHORT context-dependent messages ("retry",
-  // "继续", "改一下") also pass a brief summary of recent user turns, otherwise
-  // the classifier cannot tell what is being retried. Keep it bounded so a
-  // thinking classifier still has room to emit the JSON.
+  // Only GENUINE user turns are task text. DSH injects a lot of runtime
+  // context (skill catalogs, persona, environment reminders) as user-role
+  // messages carrying a `form` (catalog/snapshot/notice/instructions/...) or a
+  // non-'user' source kind. Treating those as the task made the first turn of
+  // a session classify as "no substantive task" and route to the cheapest
+  // model even when the user asked for something complex.
   const list = Array.isArray(messages) ? messages : []
-  const userMessages = list.filter(m =>
-    m?.role === 'user' && m?.source?.form !== 'snapshot' && m?.source?.kind !== 'model-selection',
-  )
-  const last = userMessages[userMessages.length - 1] || [...list].reverse().find(m => m?.role === 'user') || list[list.length - 1]
   const textOf = (m) => {
     const content = m?.content
     if (!Array.isArray(content)) return ''
@@ -271,9 +269,17 @@ function buildInput(messages) {
       return ''
     }).join('\n')
   }
+  const genuine = list.filter(m =>
+    m?.role === 'user' && m?.source?.kind === 'user' && !m?.source?.form,
+  )
+  const last = genuine[genuine.length - 1] || [...list].reverse().find(m => m?.role === 'user') || list[list.length - 1]
   let current = textOf(last).slice(0, 6000)
-  if (current.length < 80 && userMessages.length > 1) {
-    const context = userMessages.slice(-4, -1)
+  // For SHORT context-dependent turns ("retry", "继续", "改一下") also pass a
+  // brief summary of recent GENUINE user turns so the classifier can tell what
+  // is being retried. Keep it bounded so a thinking classifier still has room
+  // to emit the JSON.
+  if (current.length < 80 && genuine.length > 1) {
+    const context = genuine.slice(-4, -1)
       .map(m => `- ${textOf(m).slice(0, 300)}`)
       .filter(s => s.length > 3)
     current += `\n\nRecent user turns for context:\n${context.join('\n')}\n\nCurrent task text (classify THIS): ${current}`
