@@ -643,13 +643,33 @@ export function apply(ctx, rawConfig) {
         const available = await ctx.llm.listModels(targetProvider).catch(() => [])
         const ids = (available || []).map(m => m.id)
         const cheap = resolveModelInChannel(config, targetProvider, '@cheap-batch', ids) || config.fallbackModel
-        appendRouteLog(config, { event: 'aux', session: options.sessionId ? String(options.sessionId) : 'aux', channel: targetProvider, purpose: options.purpose, model: cheap })
+        const auxLabel = { event: 'aux', session: options.sessionId ? String(options.sessionId) : 'aux', channel: targetProvider, purpose: options.purpose, model: cheap }
         const auxOptions = { ...options, provider: targetProvider, model: cheap }
-        for await (const chunk of ctx.llm.stream(auxOptions)) {
-          if (options.signal?.aborted) break
-          yield chunk
+        try {
+          for await (const chunk of ctx.llm.stream(auxOptions)) {
+            if (options.signal?.aborted) break
+            yield chunk
+          }
+          appendRouteLog(config, { ...auxLabel, result: 'ok' })
+          return
+        } catch (error) {
+          const failure = error?.failure || error
+          appendRouteLog(config, {
+            ...auxLabel,
+            result: 'error',
+            code: failure?.code ?? null,
+            status: failure?.status ?? null,
+            message: String(failure?.message || error?.message || error).slice(0, 240),
+          })
+          // Auxiliary calls (title generation, recall) are not user turns. A
+          // credential/permission failure here must NOT abort the session; give
+          // the caller a terminal failure chunk so it can degrade gracefully.
+          yield {
+            type: 'finish',
+            reason: { kind: 'error', failure: { message: String(failure?.message || 'auxiliary call failed'), code: String(failure?.code || 'UNKNOWN') } },
+          }
+          return
         }
-        return
       }
 
       const sessionId = options.sessionId ? String(options.sessionId) : '__default__'
