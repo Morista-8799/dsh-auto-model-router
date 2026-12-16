@@ -240,27 +240,33 @@ function classifierSystemPrompt() {
 }
 
 function buildInput(messages) {
-  // Classify ONLY the current turn. Feeding the whole conversation makes a
-  // small classifier reason over thousands of tokens and blow its output cap
-  // before emitting the JSON. The most recent user message is the task.
+  // Current turn is the task. For SHORT context-dependent messages ("retry",
+  // "继续", "改一下") also pass a brief summary of recent user turns, otherwise
+  // the classifier cannot tell what is being retried. Keep it bounded so a
+  // thinking classifier still has room to emit the JSON.
   const list = Array.isArray(messages) ? messages : []
-  const last = [...list].reverse().find(m =>
+  const userMessages = list.filter(m =>
     m?.role === 'user' && m?.source?.form !== 'snapshot' && m?.source?.kind !== 'model-selection',
-  ) || [...list].reverse().find(m => m?.role === 'user') || list[list.length - 1]
-  const parts = []
-  const content = last?.content
-  if (Array.isArray(content)) {
-    for (const block of content) {
-      if (block?.type === 'text') parts.push(String(block.text ?? '').slice(0, 4000))
-      else if (block?.type === 'image' && block.attachment) {
-        const a = block.attachment
-        parts.push(`[image: ${a.name ?? 'unnamed'}, ${a.mediaType}, ${a.bytes}B, ${a.width}x${a.height}]`)
-      } else if (block?.type === 'file' && block.attachment) {
-        parts.push(`[file: ${block.attachment.name}, ${block.attachment.bytes}B]`)
-      }
-    }
+  )
+  const last = userMessages[userMessages.length - 1] || [...list].reverse().find(m => m?.role === 'user') || list[list.length - 1]
+  const textOf = (m) => {
+    const content = m?.content
+    if (!Array.isArray(content)) return ''
+    return content.map(block => {
+      if (block?.type === 'text') return String(block.text ?? '')
+      if (block?.type === 'image' && block.attachment) return `[image: ${block.attachment.name ?? 'unnamed'}]`
+      if (block?.type === 'file' && block.attachment) return `[file: ${block.attachment.name}]`
+      return ''
+    }).join('\n')
   }
-  return parts.join('\n').slice(0, 6000) || '(no text)'
+  let current = textOf(last).slice(0, 6000)
+  if (current.length < 80 && userMessages.length > 1) {
+    const context = userMessages.slice(-4, -1)
+      .map(m => `- ${textOf(m).slice(0, 300)}`)
+      .filter(s => s.length > 3)
+    current += `\n\nRecent user turns for context:\n${context.join('\n')}\n\nCurrent task text (classify THIS): ${current}`
+  }
+  return current || '(no text)'
 }
 
 function parseOutput(text) {
@@ -722,19 +728,41 @@ export function apply(ctx, rawConfig) {
         throw error
       }
 
+      // A short context-dependent instruction ("retry", "继续", "改一下") is
+      // about the PREVIOUS turn, not a new simple task. Reuse the last real
+      // model: correct semantics, and it preserves the prompt cache.
+      const currentText = buildInput(options.messages)
+      const isFollowUp = classification
+        && currentText.length < 80
+        && classification.clarity === 'low'
+        && (classification.difficulty ?? 1) < 4
+        && state.current?.model
+        && !blocked.has(state.current.model)
+
       let effort
       let primaryModel
       if (classification) {
         const tag = pickTag(config, classification)
-        const ruleModel = resolveModelInChannel(config, targetProvider, tag, candidatePool.length ? candidatePool : availableIds)
         effort = classification.effort
-        // Drawing quality depends heavily on reasoning effort (Kimi K3 SVG:
-        // max 8.06 vs low 5.94). Never downgrade a drawing task to low effort.
-        if ((tag === '@drawing' || (classification.features || []).includes('drawing'))
-            && (!effort || effort === 'low')) {
-          effort = 'max'
+        if (isFollowUp) {
+          primaryModel = state.current.model
+          appendRouteLog(config, {
+            event: 'follow-up',
+            session: sessionId,
+            channel: targetProvider,
+            reused: primaryModel,
+            text: currentText.slice(0, 120),
+          })
+        } else {
+          const ruleModel = resolveModelInChannel(config, targetProvider, tag, candidatePool.length ? candidatePool : availableIds)
+          // Drawing quality depends heavily on reasoning effort (Kimi K3 SVG:
+          // max 8.06 vs low 5.94). Never downgrade a drawing task to low effort.
+          if ((tag === '@drawing' || (classification.features || []).includes('drawing'))
+              && (!effort || effort === 'low')) {
+            effort = 'max'
+          }
+          primaryModel = decideWithCost(config, classification, state.current, { provider: targetProvider, model: ruleModel }, targetProvider, livePrices, state)
         }
-        primaryModel = decideWithCost(config, classification, state.current, { provider: targetProvider, model: ruleModel }, targetProvider, livePrices, state)
       } else {
         if (config.onClassifyFailure === 'error') {
           throw new Error('dsh-auto-model-router: classification failed')
