@@ -1,116 +1,92 @@
 # dsh-auto-model-router
 
-DeepSeek Harness (0.3.0-rc.2+) 的 **每轮智能模型路由** 插件：在每条用户消息进入、真实模型请求开始前，用一个小型分类器模型判断任务类型/难度/清晰度，然后把本轮会话路由到最合适的 provider/model，并自动选择推理档位（effort）。
+为 DeepSeek Harness（0.3.0-rc.2+）增加一个虚拟的 **Auto** provider。它在模型选择菜单里作为一个 provider 分组出现，下面的"模型"是**你已注册的其他 provider**（显示为其显示名，如「腾讯云TokenHub」）。选中 `Auto / 某provider` 后，每次请求先用一个小模型分类，再路由到该 provider 下最合适的真实模型。
 
-## 它解决什么
+## 怎么用（核心）
 
-- 简单任务用便宜的 flash 模型，复杂任务用旗舰模型——不用你手动切。
-- **每轮都重新判断**：第一轮"写个 XX 工具"用旗舰出架构，第二轮"改这行代码"用 flash，第三轮 goal 自动续跑也各自判。
-- 切换有**成本感知**：默认不切以保护提示词缓存（KV cache），只在跨档且收益明显时切，且切换后粘性若干轮防止来回横跳。
-- **不篡改模型身份**：助手被问"你是什么模型"时，如实回答当前真正干活的模型（由 DSH 自己的 `{model}` 变量解析）。
-- 分类器失败/超时/解析失败有明确的降级路径，绝不静默把复杂任务塞给便宜模型。
+1. 安装并启用本插件。
+2. 在会话的模型选择菜单里，会多出一个 **Auto** 分组。
+3. 展开它，选择一个通道（例如**腾讯云TokenHub**）——这表示"Auto 路由限定在这个 provider 内"。
+4. 之后你正常聊天。每条消息发出时：
+   - 用配置的小型分类器判断 domain / difficulty / clarity / effort；
+   - 按规则表在该 provider 内选出真实模型；
+   - 用真实模型发请求。
+5. 问助手"你是什么模型"时，它回答的是**真实干活的模型**（DSH 自己的 `{model}` 变量解析自真实请求头）——插件不改身份。
 
-## 安装
+## 为什么这样设计
 
-插件未安装。安装方式二选一：
+- **显式 opt-in**：只有你主动选了 Auto 才生效，不选就完全无感。
+- **通道可控**：Auto 下面的选项是已注册 provider 的显示名，你选哪个通道，路由就只在那个 provider 内选模型——不会出现"以为在腾讯云、结果跑到别的渠道"的情况。
+- **身份真实**：路由在 provider adapter 层完成，改写的是真实请求头，所以 token 计量、缓存、会话日志里的模型名都是实际模型。
 
-1. DSH 桌面端 → **Plugins** → **Add plugin** → 选择本目录（本地目录安装）；
-2. 发布到 npm 后按社区插件方式安装。
-
-安装后在 Plugins 页启用 `dsh-auto-model-router`（可能需要刷新会话生效）。
-
-## 核心原则（实现红线）
-
-1. **只用 `agent.model.select()` 改真实路由**，且必须在 step 准备前——通过在 `agent/inbox/inserted` 里同步调用 `agent.runMaintenance()` 拉住 driver，分类完成后再放行。
-2. **绝不碰 persona / system-prompt 身份变量**。DSH 自己用 `systemPrompt.variable('model', ...)` 从 `modelSelection` 解析模型名，因此身份始终真实。
-3. **不设置 `temperature` / `maxTokens` / `stop`**——DSH 当前版本只能每轮设置 `reasoningEffort`（它是 ModelSelection 的一部分），其余参数无受支持的每轮覆盖 API。
-4. **goal 续跑轮同样分类**：分类器会附带 goal 目标与轮次，因此"同一个 goal 里先建架构后改 bug"也能各自选对模型。
-
-## 配置（cordis.patch.yml）
-
-完整示例见本目录 `cordis.patch.yml`。字段说明：
-
-| 字段 | 默认 | 含义 |
-|---|---|---|
-| `enabled` | `true` | 关闭后插件不注册任何监听 |
-| `classifier.candidates` | 必填 | 分类器候选路由数组，按顺序尝试；超时/解析失败换下一个 |
-| `classifier.maxOutputTokens` | `64` | 分类输出上限（16–64） |
-| `classifier.timeoutMs` | `6000` | 单次分类超时（毫秒） |
-| `classifier.maxInputBytes` | `12000` | 分类器输入字节上限 |
-| `classifier.temperature` | `0` | 分类温度 |
-| `fallback` | 必填 | 路由无规则命中时的兜底路线 |
-| `onClassifyFailure` | `ask` | 分类全部失败时：`ask`（问用户）/ `fallback`（用兜底）/ `keep`（保持当前） |
-| `askTimeoutMs` | `60000` | 问用户的超时；超时后走兜底 |
-| `routes` | `[]` | 规则数组，见下 |
-| `switching.stickyTurns` | `3` | 切换后至少稳定多少轮，防横跳 |
-| `switching.sameProviderPreferred` | `true` | 跨档切换时优先同 provider（保 replayState） |
-| `delegation.enabled` | `false` | 是否启用"旗舰出架构→flash 实现"的委派分工 |
-| `delegation.route` | 必填（启用时） | 委派子 agent 使用的 flash 路由（provider/model），写死在配置里保证可控 |
-| `delegation.toolName` | `subagent` | 委派工具名（需 profile 有该工具且 `modelSelection: true`） |
-| `delegation.domains` | `[coding]` | 哪些 domain 注入委派提示 |
-| `delegation.minDifficulty` | `3` | 难度 ≥ 此值才注入委派提示 |
-| `excludeModels` | `[]` | 低清晰度任务避开的模型（如会过度思考的型号） |
-
-### 规则字段
+## 配置（cordis.patch.yml 中本插件的 config）
 
 ```yaml
+classifier:
+  provider: tencent-cloud          # 分类器候选（按顺序尝试，失败换下一个）
+  model: hy4-flash
+  candidates:
+    - { provider: tencent-cloud, model: hy4-flash }
+    - { provider: tencent-cloud, model: deepseek/deepseek-flash }
+    - { provider: hy4, model: hy4-flash }
+  maxOutputTokens: 64              # 16–64
+  timeoutMs: 6000                  # 单次分类超时
+  maxInputBytes: 12000
+  temperature: 0
+fallbackModel: hy4-flash           # 分类失败时在该通道内用的模型
+onClassifyFailure: fallback        # fallback | error
+excludeModels: [glm-5.3-flash, qwen3.8-27b]  # 低清晰度任务避开
 routes:
-  - when:
-      domain: coding          # coding | reasoning | writing | general | tool-heavy
-      difficulty: [3, 5]      # 闭区间，1-5
-      clarity: low            # 可选：high | medium | low
-    use:
-      provider: tencent-cloud
-      model: deepseek/deepseek-flash
-      reasoningEffort: high   # 可选：low | high | max；只在目标模型声明支持时生效
+  - when: { domain: coding, difficulty: [1, 2] }
+    use: hy4-flash                 # use 是"所选通道 provider 内的真实模型 id"
+  - when: { domain: coding, difficulty: [4, 5] }
+    use: hy4
 ```
 
-- 规则**按顺序**匹配，第一条命中即用；都不中则 `fallback`。
-- `reasoningEffort` 会先用 `ctx.llm.resolveCallConfig()` 校验目标模型是否支持；不支持则**省略该档位**，不会让请求失败。
-- `model` 必须写 **provider 的调用参数**（如 `deepseek/deepseek-flash`），不是营销名（`DeepSeek-V4.1-Flash`）。TokenHub 调用参数以[官方模型列表](https://cloud.tencent.com/document/product/1823/130051)为准。
-- **已下线模型不要写进规则**：`hy4-preview`（2026-12-07 下线）、`deepseek-v4.1-flash-1017`（2026-12-14 下线，改用 `deepseek/deepseek-flash` 即 1214）。
+### 字段说明
 
-## 分类器输出
+| 字段 | 含义 |
+|---|---|
+| `classifier.provider` / `model` | 分类器的默认候选（当 candidates 为空时用） |
+| `classifier.candidates` | 分类器候选路由数组，按顺序尝试；超时/解析失败换下一个 |
+| `classifier.maxOutputTokens` | 分类输出 token 上限（16–64） |
+| `classifier.timeoutMs` | 分类超时（毫秒） |
+| `fallbackModel` | 分类失败时的兜底模型 id（在所选通道内） |
+| `onClassifyFailure` | `fallback`（用兜底）或 `error`（硬报错） |
+| `excludeModels` | 低清晰度任务避开的模型 id |
+| `routes[].when.domain` | `coding|reasoning|writing|general|tool-heavy` |
+| `routes[].when.difficulty` | 闭区间 `[min, max]`，1–5 |
+| `routes[].use` | **模型 id 字符串**，必须是所选通道 provider 内的真实模型 |
 
-每轮分类请求：无工具、无图片字节（只传附件元数据）、temperature 0、输出上限 16–64 token、6 秒超时。模型需返回：
+规则按顺序匹配，第一条命中即用；都不中则 `fallbackModel`。`reasoningEffort` 由分类器输出，仅当目标模型声明支持时才设置。
 
-```json
-{
-  "domain": "coding",
-  "difficulty": 3,
-  "clarity": "high",
-  "effort": "high",
-  "reason": "改一个函数，范围明确"
-}
-```
+## 模型 id 与调用参数
 
-- `clarity`：`low` 表示指代模糊/缺上下文（"好的""把它写入"）。低清晰度任务会避开 `excludeModels` 里会过度思考的模型，并倾向 `low` effort。
-- 分类器输入对承接上文的短句会附带最近 3 条用户消息摘要与 goal 目标/轮次——否则分类器也会误判。
+`routes[].use` 必须写 provider 的**调用参数**（模型 id），不是营销名。例如 TokenHub 的 DeepSeek V4.1 Flash 是 `deepseek/deepseek-flash`。以 [TokenHub 模型列表](https://cloud.tencent.com/document/product/1823/130051)为准。已下线模型不要写：`hy4-preview`、`deepseek-v4.1-flash-1017`（2026-12-14 下线，改用 `deepseek/deepseek-flash`）。
+
+## 行为细节
+
+- **分类器输出**：`{"domain","difficulty","clarity","effort","reason"}`。`clarity: low`（指代模糊）时避开 `excludeModels`——用户实测 GLM-Flash、Qwen 某型号在模糊指令下会过度思考 10–20 分钟。
+- **推理参数**：只自动选择 `reasoningEffort`（目标模型支持时）；`temperature`/`maxTokens`/`stop` 不设置（DSH 无受支持的每轮覆盖 API）。
+- **路由失败**：分类全部失败 → 按 `onClassifyFailure`；目标模型无效 → 报错（不静默降级到便宜模型）。
+- **goal 续跑**：对 Auto 会话同样适用——每条请求都重新分类，不会因 goal 而冻结模型。
 
 ## 模型与价格依据
 
-模型能力判断来自第三方独立评测（[Artificial Analysis](https://artificialanalysis.ai/leaderboards/models)、[DataLearner](https://www.datalearner.com/leaderboards/external/aa-quality-index)、SWE-bench、LMArena Coding Arena），**不采信厂商官网自吹**。价格来自各 provider 官方定价页。完整调研见 `模型能力调研.md`。
+能力判断来自第三方独立评测（[Artificial Analysis](https://artificialanalysis.ai/leaderboards/models)、[DataLearner](https://www.datalearner.com/leaderboards/external/aa-quality-index)），不采信厂商官网自吹；价格来自官方定价页。完整调研见 `模型能力调研.md`。默认规则的关键结论：
 
-默认路由的关键结论：
-
-- `hy4-flash`：最便宜（TokenHub ¥0.5/2，且限时半价），用户实测对模糊指令迅速完成——分类器首选 + 低难度首选。
-- `deepseek/deepseek-flash`（V4.1-Flash-1214）：AA 41 分、232 tok/s、闲时 ¥1/4——中难度性价比首选。
+- `hy4-flash`：最便宜（TokenHub ¥0.5/2，限时半价），对模糊指令迅速完成——分类器与低难度首选。
+- `deepseek/deepseek-flash`（V4.1-Flash-1214）：AA 41、232 tok/s、闲时 ¥1/4——中难度性价比首选。
 - `hy4`：AA 34.57、DeepSWE 74.9——高难度通用/Agent。
-- Kimi K3.1 Pro：AA 47 但 TokenHub 输出 ¥68/百万，性价比最差——**默认不进路由表**。
-- 已记录的用户实测：GLM-Flash、Qwen（疑 3.8-27B）在模糊指令下会过度思考 10–20 分钟——通过 `excludeModels` 与低清晰度 effort 规避。
-
-> 推理参数说明：`temperature`/`maxTokens`/`stop` 在当前 DSH 无受支持的每轮覆盖 API，插件不设置；只自动选择 `reasoningEffort`。
+- Kimi K3.1 Pro：AA 47 但输出 ¥68/百万，性价比最差——默认不进规则。
 
 ## 已知限制
 
-- **需要分类器模型可用**：默认候选是 `tencent-cloud/hy4-flash`。若你的 profile 没有该 provider/model，请改 `classifier.candidates`。
-- **不自带 provider 密钥**：模型可用性取决于你 profile 里已配置的 provider，插件不存储凭据。
-- **委派分工是"提示引导"，非强制**：`delegation.enabled: true` 时，分类为复杂 coding（难度 ≥ `minDifficulty`）会注入一段**任务级**提示（不碰身份），建议模型用 `subagent` 工具把实现交给 `delegation.route` 指定的 flash 模型；**是否委派由模型决定**。前提是你的 profile 挂载了 `dsh-tool-subagent` 且 `modelSelection: true`（DSH 0.3.0-rc.2 的 Desktop 默认 preset 已满足）。插件本身不创建 provider/工具。委派提示与主模型切换相互独立——旗舰已是当前模型时仍可委派。
-- **写作档位是工程折中**：第三方写作评测几乎没有覆盖这批 2026 模型，writing 规则按综合分+规模推断，不是写作实测。
-- **缓存收益因 provider 而异**：跨 provider 切换会丢失回放状态；`sameProviderPreferred` 只是降低概率，不是保证。
-- 本版本为 0.1.0，建议先在非关键会话试用，再根据实际耗时校准 `difficulty` 阈值与 `excludeModels`。
+- Auto 分组下的"模型"来自当前已注册 provider；分类只在请求到达 Auto adapter 时发生，非 Auto 会话完全不受影响。
+- 分类带来每轮约 1–3 秒额外延迟（可接受范围内）。
+- 写作档位是按规模/综合分推断（第三方几乎无这批模型的写作实测），需按实际体验校准。
+- 目标模型必须在所选通道 provider 内有定义，否则请求失败——配置规则时请核对模型 id。
 
-## 来源与版本
+## 版本
 
-- 目标 DSH 版本：`^0.3.0-rc.2`（经 `Runtime.getVersion` 核实）
-- 调研快照：2026-12-16
+目标 DSH `^0.3.0-rc.2`（经 `Runtime.getVersion` 核实）。调研快照：2026-12-16。

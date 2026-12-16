@@ -4,50 +4,42 @@
       config:
         enabled: true
         classifier:
-          candidates:
-            - { provider: tencent-cloud, model: hy4-flash }
-            - { provider: tencent-cloud, model: deepseek/deepseek-flash }
-            - { provider: hy4, model: hy4-flash }
+          provider: tencent-cloud
+          model: hy4-flash
           maxOutputTokens: 64
           timeoutMs: 6000
           maxInputBytes: 12000
           temperature: 0
-        fallback: { provider: tencent-cloud, model: hy4-flash }
-        onClassifyFailure: ask
-        askTimeoutMs: 60000
-        switching:
-          stickyTurns: 3
-          sameProviderPreferred: true
-        delegation:
-          enabled: true
-          toolName: subagent
-          route: { provider: tencent-cloud, model: hy4-flash }
-          domains: [coding]
-          minDifficulty: 3
+          candidates:
+            - { provider: tencent-cloud, model: hy4-flash }
+            - { provider: tencent-cloud, model: deepseek/deepseek-flash }
+            - { provider: hy4, model: hy4-flash }
+        fallbackModel: hy4-flash
+        onClassifyFailure: fallback
         excludeModels:
           - glm-5.3-flash
           - glm-5.3-flashx
           - qwen3.8-27b
         routes:
           - when: { domain: coding, difficulty: [1, 2] }
-            use:  { provider: tencent-cloud, model: hy4-flash }
+            use: hy4-flash
           - when: { domain: coding, difficulty: [3, 3] }
-            use:  { provider: tencent-cloud, model: deepseek/deepseek-flash }
+            use: deepseek/deepseek-flash
           - when: { domain: coding, difficulty: [4, 5] }
-            use:  { provider: tencent-cloud, model: hy4 }
+            use: hy4
           - when: { domain: reasoning, difficulty: [1, 2] }
-            use:  { provider: tencent-cloud, model: hy4-flash }
+            use: hy4-flash
           - when: { domain: reasoning, difficulty: [3, 5] }
-            use:  { provider: tencent-cloud, model: deepseek/deepseek-flash }
+            use: deepseek/deepseek-flash
           - when: { domain: writing, difficulty: [1, 2] }
-            use:  { provider: tencent-cloud, model: hy4-flash }
+            use: hy4-flash
           - when: { domain: writing, difficulty: [3, 5] }
-            use:  { provider: hy4, model: minimax-m3.1-flash }
+            use: minimax-m3.1-flash
           - when: { domain: general, difficulty: [1, 2] }
-            use:  { provider: tencent-cloud, model: hy4-flash }
+            use: hy4-flash
           - when: { domain: general, difficulty: [3, 5] }
-            use:  { provider: tencent-cloud, model: deepseek/deepseek-flash }
+            use: deepseek/deepseek-flash
           - when: { domain: tool-heavy, difficulty: [1, 3] }
-            use:  { provider: tencent-cloud, model: deepseek/deepseek-flash }
+            use: deepseek/deepseek-flash
           - when: { domain: tool-heavy, difficulty: [4, 5] }
-            use:  { provider: tencent-cloud, model: hy4 }
+            use: hy4

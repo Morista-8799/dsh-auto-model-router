@@ -1,27 +1,30 @@
 /**
- * dsh-auto-model-router — per-turn classification and cost-aware model routing.
+ * dsh-auto-model-router — a virtual "Auto" provider whose models are the real
+ * registered providers. Selecting `Auto / 腾讯云TokenHub` means: classify each
+ * request and dispatch it to tencent-cloud using the classified route.
  *
- * Design red lines (see README):
- *   - Never touch persona / system-prompt identity. `{provider}` and `{model}`
- *     are resolved by DSH itself from modelSelection, so the assistant always
- *     reports the model that actually did the work.
- *   - Change the real route only through `agent.model.select()` before step
- *     preparation, using an `agent.runMaintenance()` gate.
- *   - No temperature / maxTokens / stop overrides (no supported API).
+ * Design (user's chosen path 1):
+ *   - Register one provider `auto-router`, displayed as "Auto".
+ *   - Its model list is derived from the live LLM registry: every other
+ *     provider becomes a selectable "model" labelled with its display name.
+ *   - `stream()` classifies the current task with a small configured model,
+ *     resolves a route within the chosen provider, then forwards the request
+ *     to that provider's real adapter.
+ *   - No persona / system-prompt changes: the assistant's identity is DSH's
+ *     own `{model}` variable, resolved from the real selection on each step.
  */
 
+import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { createUserMessage, BlockAssembler } from '@deepseek-ai/dsh-llm'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
-import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
-import { brandString } from '@deepseek-ai/dsh-brand'
+import { deadline } from '@deepseek-ai/dsh-timeout'
 import z from '@deepseek-ai/schemastery'
 
-/** Module augmentation equivalent for the error/message source kind. */
 const SOURCE_KIND = 'dsh-auto-model-router'
-const CLASSIFIER_TIMEOUT_CODE = 'AUTO_ROUTER_CLASSIFIER_TIMEOUT'
+const TIMEOUT_CODE = 'AUTO_ROUTER_CLASSIFIER_TIMEOUT'
+const SELF_PROVIDER = 'auto-router'
 
 const DOMAINS = ['coding', 'reasoning', 'writing', 'general', 'tool-heavy']
-const CLARITIES = ['high', 'medium', 'low']
 const EFFORTS = ['low', 'high', 'max']
 
 export const name = 'dsh-auto-model-router'
@@ -35,449 +38,236 @@ const routeSchema = z.object({
 
 export const Config = z.object({
   enabled: z.boolean().default(true),
+  // Classifier route: fixed, must be a real registered provider/model.
   classifier: z.object({
-    candidates: z.array(routeSchema).min(1),
+    provider: z.string().default('tencent-cloud'),
+    model: z.string().default('hy4-flash'),
     maxOutputTokens: z.number().min(16).max(64).default(64),
     timeoutMs: z.number().min(100).max(30000).default(6000),
     maxInputBytes: z.number().min(256).default(12000),
     temperature: z.number().default(0),
+    candidates: z.array(routeSchema).default([]),
   }),
-  fallback: routeSchema,
-  onClassifyFailure: z.string().default('ask'), // ask | fallback | keep
-  askTimeoutMs: z.number().min(1000).default(60000),
+  // Per-target-provider route rules: which real model to use for each domain/difficulty.
+  fallbackModel: z.string().default('hy4-flash'),
+  onClassifyFailure: z.string().default('fallback'), // fallback | error
   routes: z.array(z.object({
     when: z.object({
       domain: z.string(),
       difficulty: z.tuple([z.number(), z.number()]),
-      clarity: z.string(),
     }),
-    use: routeSchema,
+    use: z.string(), // model id within the selected target provider
   })).default([]),
-  switching: z.object({
-    stickyTurns: z.number().min(0).default(3),
-    sameProviderPreferred: z.boolean().default(true),
-  }).default({}),
-  delegation: z.object({
-    enabled: z.boolean().default(false),
-    // Delegate route for the flash "implementation" child. Kept in config, not
-    // classifier output, so model choice stays deterministic and auditable.
-    route: routeSchema,
-    toolName: z.string().default('subagent'),
-    // Only inject the guidance for these domains.
-    domains: z.array(z.string()).default(['coding']),
-    minDifficulty: z.number().min(1).max(5).default(3),
-  }).default({}),
   excludeModels: z.array(z.string()).default([]),
 })
-
-function deepFreeze(value) {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    for (const key of Object.keys(value)) deepFreeze(value[key])
-    Object.freeze(value)
-  }
-  return value
-}
-
-/** Normalize config into a validated, immutable policy object. */
-function resolveConfig(raw) {
-  const config = raw ?? {}
-  const candidates = Array.isArray(config.classifier?.candidates) && config.classifier.candidates.length
-    ? config.classifier.candidates
-    : [{ provider: 'tencent-cloud', model: 'hy4-flash' }]
-  const fallback = config.fallback ?? candidates[0]
-  if (!fallback?.provider || !fallback?.model) throw new Error('dsh-auto-model-router: fallback requires provider and model')
-  const routes = Array.isArray(config.routes) ? config.routes : []
-  return deepFreeze({
-    enabled: config.enabled !== false,
-    classifier: {
-      candidates: candidates.map(c => ({ provider: c.provider, model: c.model })),
-      maxOutputTokens: clampInt(config.classifier?.maxOutputTokens, 16, 64, 64),
-      timeoutMs: clampInt(config.classifier?.timeoutMs, 100, 30000, 6000),
-      maxInputBytes: clampInt(config.classifier?.maxInputBytes, 256, 1024 * 1024, 12000),
-      temperature: typeof config.classifier?.temperature === 'number' ? config.classifier.temperature : 0,
-    },
-    fallback: { provider: fallback.provider, model: fallback.model },
-    onClassifyFailure: ['ask', 'fallback', 'keep'].includes(config.onClassifyFailure) ? config.onClassifyFailure : 'ask',
-    askTimeoutMs: clampInt(config.askTimeoutMs, 1000, 600000, 60000),
-    routes: routes.filter(r => r?.when && r?.use?.provider && r?.use?.model),
-    switching: {
-      stickyTurns: clampInt(config.switching?.stickyTurns, 0, 100, 3),
-      sameProviderPreferred: config.switching?.sameProviderPreferred !== false,
-    },
-    delegation: {
-      enabled: config.delegation?.enabled === true && !!config.delegation?.route?.provider && !!config.delegation?.route?.model,
-      route: config.delegation?.route
-        ? { provider: config.delegation.route.provider, model: config.delegation.route.model }
-        : undefined,
-      toolName: config.delegation?.toolName || 'subagent',
-      domains: Array.isArray(config.delegation?.domains) ? config.delegation.domains : ['coding'],
-      minDifficulty: clampInt(config.delegation?.minDifficulty, 1, 5, 3),
-    },
-    excludeModels: Array.isArray(config.excludeModels) ? config.excludeModels : [],
-  })
-}
 
 function clampInt(value, min, max, fallback) {
   const n = Number(value)
   return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.trunc(n))) : fallback
 }
 
-/** Build the classifier's system prompt. Pure text, no identity claims. */
-function classifierSystemPrompt(config) {
+function resolveConfig(raw) {
+  const c = raw ?? {}
+  const candidates = (Array.isArray(c.classifier?.candidates) && c.classifier.candidates.length)
+    ? c.classifier.candidates
+    : [{ provider: c.classifier?.provider || 'tencent-cloud', model: c.classifier?.model || 'hy4-flash' }]
+  return {
+    enabled: c.enabled !== false,
+    classifier: {
+      candidates: candidates.map(x => ({ provider: x.provider, model: x.model })),
+      maxOutputTokens: clampInt(c.classifier?.maxOutputTokens, 16, 64, 64),
+      timeoutMs: clampInt(c.classifier?.timeoutMs, 100, 30000, 6000),
+      maxInputBytes: clampInt(c.classifier?.maxInputBytes, 256, 1024 * 1024, 12000),
+      temperature: typeof c.classifier?.temperature === 'number' ? c.classifier.temperature : 0,
+    },
+    fallbackModel: c.fallbackModel || 'hy4-flash',
+    onClassifyFailure: c.onClassifyFailure === 'error' ? 'error' : 'fallback',
+    routes: Array.isArray(c.routes) ? c.routes.filter(r => r?.when && typeof r.use === 'string') : [],
+    excludeModels: Array.isArray(c.excludeModels) ? c.excludeModels : [],
+  }
+}
+
+function classifierSystemPrompt() {
   return [
     'You are a task classifier. Output ONLY one JSON object, no prose, no Markdown fences.',
     'Schema: {"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1,"clarity":"high|medium|low","effort":"low|high|max","reason":"short"}',
     'difficulty: 1-2 trivial, 3 moderate, 4-5 hard/long-horizon.',
-    'clarity: high = self-contained instruction; medium = some context needed; low = vague pronouns like "it/this/XX", depends on previous turns.',
-    'effort: low for trivial or vague tasks, high for moderate, max for hard architecture/deep reasoning.',
+    'clarity: high = self-contained; low = vague pronouns ("it/this/XX") depending on earlier turns.',
+    'effort: low for trivial/vague, high for moderate, max for hard architecture/deep reasoning.',
     `Allowed domains: ${DOMAINS.join(', ')}. Allowed efforts: ${EFFORTS.join(', ')}.`,
     'Judge ONLY the supplied task text; do not answer the task.',
   ].join('\n')
 }
 
-/** Extract text + attachment metadata; never include image/file bytes. */
-function buildClassifierInput(message, contextLines) {
-  const blocks = Array.isArray(message?.content) ? message.content : []
+function buildInput(messages) {
   const parts = []
-  for (const block of blocks) {
-    if (block?.type === 'text') parts.push(String(block.text ?? '').slice(0, 4000))
-    else if (block?.type === 'image' && block.attachment) {
-      const a = block.attachment
-      parts.push(`[image attachment: name=${a.name ?? 'unnamed'}, mediaType=${a.mediaType}, bytes=${a.bytes}, ${a.width}x${a.height}]`)
-    } else if (block?.type === 'file' && block.attachment) {
-      const a = block.attachment
-      parts.push(`[file attachment: name=${a.name}, bytes=${a.bytes}]`)
+  for (const m of messages || []) {
+    const content = m?.content
+    if (!Array.isArray(content)) continue
+    for (const block of content) {
+      if (block?.type === 'text') parts.push(String(block.text ?? '').slice(0, 4000))
+      else if (block?.type === 'image' && block.attachment) {
+        const a = block.attachment
+        parts.push(`[image: ${a.name ?? 'unnamed'}, ${a.mediaType}, ${a.bytes}B, ${a.width}x${a.height}]`)
+      } else if (block?.type === 'file' && block.attachment) {
+        parts.push(`[file: ${block.attachment.name}, ${block.attachment.bytes}B]`)
+      }
     }
   }
-  const goal = contextLines?.goal
-  const history = contextLines?.history
-  let input = ''
-  if (goal) input += `Goal objective: ${goal.objective}\nGoal round: ${goal.round}\n`
-  if (history?.length) input += `Recent context:\n${history.join('\n')}\n`
-  input += `Task text:\n${parts.join('\n') || '(no text)'}`
-  return input
+  return parts.join('\n').slice(0, 12000) || '(no text)'
 }
 
-/** Strictly parse one classifier JSON output; tolerate code fences. */
-function parseClassifierOutput(text) {
+function parseOutput(text) {
   if (typeof text !== 'string') return undefined
   let s = text.trim()
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s)
   if (fenced) s = fenced[1].trim()
-  const start = s.indexOf('{')
-  const end = s.lastIndexOf('}')
-  if (start < 0 || end <= start) return undefined
+  const a = s.indexOf('{'), b = s.lastIndexOf('}')
+  if (a < 0 || b <= a) return undefined
   let obj
-  try { obj = JSON.parse(s.slice(start, end + 1)) } catch { return undefined }
+  try { obj = JSON.parse(s.slice(a, b + 1)) } catch { return undefined }
   if (!DOMAINS.includes(obj.domain)) return undefined
   const difficulty = Number(obj.difficulty)
   if (!Number.isInteger(difficulty) || difficulty < 1 || difficulty > 5) return undefined
-  const clarity = CLARITIES.includes(obj.clarity) ? obj.clarity : 'medium'
-  const effort = EFFORTS.includes(obj.effort) ? obj.effort : undefined
-  if (typeof obj.reason !== 'string' || obj.reason.length > 200) return undefined
-  return { domain: obj.domain, difficulty, clarity, effort, reason: obj.reason }
+  return {
+    domain: obj.domain,
+    difficulty,
+    clarity: ['high', 'medium', 'low'].includes(obj.clarity) ? obj.clarity : 'medium',
+    effort: EFFORTS.includes(obj.effort) ? obj.effort : undefined,
+    reason: typeof obj.reason === 'string' ? obj.reason.slice(0, 200) : '',
+  }
 }
 
-/** Resolve a route from config; returns undefined when no rule matches. */
-function resolveRoute(config, classification) {
-  if (!classification) return undefined
+function pickModel(config, classification, targetProvider) {
   for (const rule of config.routes) {
-    const when = rule.when
-    if (when.domain !== classification.domain) continue
-    const range = when.difficulty
-    if (Array.isArray(range) && range.length === 2) {
-      const [lo, hi] = range.map(Number)
-      if (classification.difficulty < lo || classification.difficulty > hi) continue
-    }
-    if (when.clarity && when.clarity !== classification.clarity) continue
+    if (rule.when.domain !== classification.domain) continue
+    const [lo, hi] = rule.when.difficulty.map(Number)
+    if (classification.difficulty < lo || classification.difficulty > hi) continue
+    if (config.excludeModels.includes(rule.use)) continue
     return rule.use
   }
-  return undefined
-}
-
-function sameRoute(a, b) {
-  return a && b && a.provider === b.provider && a.model === b.model && a.reasoningEffort === b.reasoningEffort
-}
-
-/** Tier for cost-aware switching: 1 = flash/low, 2 = flagship/high. */
-function tierOf(modelId) {
-  const id = String(modelId || '').toLowerCase()
-  if (/flash|m3\.1|qwen3\.[0-9]+-[0-9]+b|9b|27b|35b/.test(id)) return 1
-  return 2
-}
-
-/**
- * Decide whether switching is worth it. Returns { select, effort }.
- * - Same tier -> don't switch (protects KV cache).
- * - Cross tier -> switch, preferring the same provider.
- * - Sticky window after a switch -> don't switch again.
- */
-function decideSwitch(config, state, current, target, classification) {
-  const now = state.turn
-  if (state.lastSwitchTurn !== undefined && now - state.lastSwitchTurn < config.switching.stickyTurns) {
-    return undefined
-  }
-  const from = current ?? {}
-  const to = target ?? config.fallback
-  if (sameRoute(from, to)) return undefined
-  const fromTier = tierOf(from.model)
-  const toTier = tierOf(to.model)
-  if (fromTier === toTier) return undefined
-  if (config.switching.sameProviderPreferred && from.provider && to.provider !== from.provider) {
-    // Cross-provider switch loses replayState; keep current unless this is a
-    // clear high->low downgrade (saves real money on a long run).
-    if (!(fromTier === 2 && toTier === 1)) return undefined
-  }
-  return to
-}
-
-/** Read a bounded recent-user-message summary + goal context for the classifier. */
-function readClassifierContext(agent, ctx) {
-  try {
-    const goalService = ctx.get('goals')
-    const view = goalService?.get?.(agent)
-    const goal = view && view.objective
-      ? { objective: view.objective, round: view.roundsStarted ?? 0 }
-      : undefined
-    const events = Array.isArray(agent?.session?.events) ? agent.session.events : []
-    const history = []
-    for (let i = events.length - 1; i >= 0 && history.length < 3; i--) {
-      const event = events[i]
-      if (event?.type !== 'user/message') continue
-      const m = event.data
-      if (!m || m.source?.kind === 'model-selection' || m.source?.form === 'snapshot') continue
-      const text = extractTextContent?.(m.content, { separator: ' ' }) ?? ''
-      if (text) history.unshift(`- ${String(text).slice(0, 300)}`)
-    }
-    return { goal, history }
-  } catch {
-    return {}
-  }
-}
-
-/** Call one classifier candidate and return parsed classification. */
-async function classifyWithCandidate(ctx, config, candidate, input, signal) {
-  using callDeadline = deadline(signal, config.classifier.timeoutMs, CLASSIFIER_TIMEOUT_CODE)
-  const call = await ctx.llm.prepareCall({
-    provider: candidate.provider,
-    model: candidate.model,
-    maxTokens: config.classifier.maxOutputTokens,
-    temperature: config.classifier.temperature,
-  }, callDeadline.signal)
-  const message = createUserMessage({
-    content: [{ type: 'text', text: input }],
-    source: { kind: SOURCE_KIND },
-  })
-  const options = {
-    ...call.config,
-    messages: [message],
-    system: classifierSystemPrompt(config),
-    signal: callDeadline.signal,
-  }
-  const assembler = new BlockAssembler()
-  for await (const chunk of call.stream(options)) {
-    callDeadline.signal.throwIfAborted()
-    assembler.push(chunk)
-  }
-  callDeadline.signal.throwIfAborted()
-  const finish = assembler.finish
-  if (finish?.kind === 'error' || finish?.kind === 'aborted') throw new Error(finish.failure?.message || 'classifier failed')
-  const text = extractTextContent(assembler.blocks(), { separator: '\n' })
-  const parsed = parseClassifierOutput(text)
-  if (!parsed) throw new Error('classifier output not parseable')
-  return parsed
-}
-
-/** Ask the user what to do after all classifier candidates failed. */
-async function askOnFailure(ctx, agent, config, signal) {
-  const userQuestions = ctx.get('userQuestions')
-  if (!userQuestions) return 'fallback'
-  try {
-    using askDeadline = deadline(signal, config.askTimeoutMs, 'AUTO_ROUTER_ASK_TIMEOUT')
-    const answer = await userQuestions.ask({
-      agent,
-      signal: askDeadline.signal,
-      questions: [{
-        id: 'router-failure',
-        question: '自动模型分类失败，本次请选择如何处理？',
-        header: '模型路由',
-        options: [
-          { label: '用兜底模型', description: `继续，使用 ${config.fallback.provider}/${config.fallback.model}` },
-          { label: '保持当前模型', description: '不改变当前会话模型' },
-          { label: '重试分类', description: '再试一次分类器候选' },
-        ],
-      }],
-    })
-    const picked = answer?.answers?.[0]
-    if (picked?.custom) return 'retry'
-    if (picked?.selected?.includes('保持当前模型')) return 'keep'
-    if (picked?.selected?.includes('重试分类')) return 'retry'
-    return 'fallback'
-  } catch (error) {
-    if (timeoutOf?.(signal, 'AUTO_ROUTER_ASK_TIMEOUT')) return 'fallback'
-    return 'fallback'
-  }
-}
-
-/** Validate a route against live LLM capabilities; return a safe selection. */
-async function validateRoute(ctx, route, effort, signal) {
-  if (!route?.provider || !route?.model) return undefined
-  const llm = ctx.llm
-  if (llm?.resolveCallConfig) {
-    try {
-      const config = { provider: route.provider, model: route.model }
-      if (effort) config.reasoningEffort = brandString(effort)
-      await llm.resolveCallConfig(config, signal)
-    } catch {
-      return undefined // unsupported route or effort -> caller falls back
-    }
-  }
-  return {
-    provider: route.provider,
-    model: route.model,
-    ...effort ? { reasoningEffort: brandString(effort) } : {},
-  }
+  return config.fallbackModel
 }
 
 export function apply(ctx, rawConfig) {
   const config = resolveConfig(rawConfig)
   if (!config.enabled) return
 
-  // Per-agent state. Kept on the plugin effect so unload clears everything.
-  ctx.effect(() => {
-    const states = new Map()
-    const disposers = new Map()
-
-    ctx.on('agent/created', ({ agent }) => {
-      const state = { turn: 0, lastSwitchTurn: undefined, classification: undefined, delegateHint: undefined }
-      states.set(agent.id, state)
-
-      const disposeAgent = agent.ctx.effect(() => {
-        // Optional task-level delegation guidance. This is NOT identity: it only
-        // tells the model how to split an already-classified complex coding task.
-        // DSH's own `{model}` variable stays untouched, so identity stays truthful.
-        if (config.delegation.enabled && agent.ctx.systemPrompt) {
-          agent.ctx.systemPrompt.section({
-            name: 'auto-router:delegation',
-            order: 9000,
-            text: () => {
-              const hint = state.delegateHint
-              if (!hint) return ''
-              const d = config.delegation.route
-              const effort = hint.effort ? `, reasoning_effort: "${hint.effort}"` : ''
-              return [
-                `For this turn, first settle the design/architecture with your current model, then delegate concrete implementation to the "${config.delegation.toolName}" tool using provider: "${d.provider}", model: "${d.model}"${effort}.`,
-                'Let the child write the actual code while you keep the overall plan; collect its result before finalizing.',
-              ].join('\n')
-            },
-          })
-        }
-
-        agent.ctx.on('agent/inbox/inserted', ({ message }) => {
-          // Only route genuine user turns (ordinary or goal continuation),
-          // never internal notices/context injections.
-          const kind = message?.source?.kind
-          if (kind !== 'user' && kind !== 'goal') return
-
-          try {
-            // Claim the idle phase synchronously so the driver waits for us.
-            agent.runMaintenance(async (signal) => {
-              if (signal.aborted) return
-              state.turn += 1
-              const context = readClassifierContext(agent, ctx)
-              const input = buildClassifierInput(message, context)
-
-              let classification
-              let lastError
-              for (const candidate of config.classifier.candidates) {
-                try {
-                  classification = await classifyWithCandidate(ctx, config, candidate, input, signal)
-                  break
-                } catch (error) {
-                  if (signal.aborted) return
-                  lastError = error
-                }
-              }
-
-              let policy = config.onClassifyFailure
-              if (!classification && policy === 'ask' && lastError) {
-                const answer = await askOnFailure(ctx, agent, config, signal)
-                if (answer === 'retry') {
-                  for (const candidate of config.classifier.candidates) {
-                    try {
-                      classification = await classifyWithCandidate(ctx, config, candidate, input, signal)
-                      break
-                    } catch { /* next candidate */ }
-                  }
-                  policy = classification ? 'fallback' : 'fallback'
-                } else if (answer === 'keep') {
-                  policy = 'keep'
-                }
-              }
-
-              let target
-              let effort
-              if (classification) {
-                state.classification = classification
-                const ruleRoute = resolveRoute(config, classification)
-                const chosen = ruleRoute ?? config.fallback
-                effort = classification.effort
-                // Low clarity: avoid models the user observed to spin on vague tasks.
-                if (classification.clarity === 'low' && config.excludeModels.includes(chosen.model)) {
-                  effort = 'low'
-                }
-                target = chosen
-
-                // Delegation hint is independent of whether we switch the main
-                // model: a flagship may already be current, yet still need to
-                // hand implementation to a flash child.
-                if (config.delegation.enabled && config.delegation.domains.includes(classification.domain)
-                    && classification.difficulty >= config.delegation.minDifficulty) {
-                  state.delegateHint = { effort: effort === 'low' ? undefined : effort }
-                } else {
-                  state.delegateHint = undefined
-                }
-              } else if (policy === 'fallback') {
-                target = config.fallback
-                state.delegateHint = undefined
-              } else if (policy === 'keep') {
-                return
-              } else {
-                // Strict mode: invalid route/classification is a configuration
-                // error; surface it instead of silently routing to a cheap model.
-                throw new Error(`dsh-auto-model-router: classification failed (${lastError?.message ?? 'unknown'})`)
-              }
-
-              const current = agent.model?.current?.()
-              const should = decideSwitch(config, state, current, target, classification)
-              if (should) {
-                const selection = await validateRoute(ctx, should, effort, signal)
-                if (!selection) {
-                  // Route invalid -> hard error per policy.
-                  throw new Error(`dsh-auto-model-router: route ${should.provider}/${should.model} is not available`)
-                }
-                agent.model.select(selection)
-                state.lastSwitchTurn = state.turn
-              }
-            })
-          } catch (error) {
-            // If the agent is not idle (e.g. a steering message arrived mid-run)
-            // maintenance cannot be claimed; skip routing for that message.
-            if (String(error?.message || '').includes('already')) return
-            ctx.logger?.warn?.('auto-model-router: routing skipped: %s', error?.message)
-          }
-        })
-      })
-
-      disposers.set(agent.id, disposeAgent)
-    })
-
-    return () => {
-      for (const dispose of disposers.values()) {
-        try { dispose() } catch { /* ignore */ }
-      }
-      disposers.clear()
-      states.clear()
+  class AutoRouterAdapter extends LlmAdapter {
+    providerInfo(provider) {
+      return { id: provider, name: provider === SELF_PROVIDER ? 'Auto' : provider }
     }
-  }, 'auto-model-router.agents()')
+
+    async listModels(provider) {
+      if (provider !== SELF_PROVIDER) return []
+      const providers = ctx.llm.listProviders().filter(p => p.id !== SELF_PROVIDER)
+      return providers.map(p => ({ provider: SELF_PROVIDER, id: p.id, name: p.name }))
+    }
+
+    async resolveModel(provider, model, signal) {
+      if (provider !== SELF_PROVIDER) return { provider, id: model, name: model }
+      // Report capabilities of the configured classifier-ish default so the
+      // selector can render; concrete choice happens in stream().
+      const real = await this.resolveRealModel(model, config.fallbackModel, signal)
+      return real
+    }
+
+    async resolveRealModel(targetProvider, modelId, signal) {
+      try {
+        return await ctx.llm.resolveModelInfo(targetProvider, modelId, signal)
+      } catch {
+        return { provider: targetProvider, id: modelId, name: modelId }
+      }
+    }
+
+    async *classify(messages, signal) {
+      for (const candidate of config.classifier.candidates) {
+        try {
+          using d = deadline(signal, config.classifier.timeoutMs, TIMEOUT_CODE)
+          const call = await ctx.llm.prepareCall({
+            provider: candidate.provider,
+            model: candidate.model,
+            maxTokens: config.classifier.maxOutputTokens,
+            temperature: config.classifier.temperature,
+          }, d.signal)
+          const msg = createUserMessage({
+            content: [{ type: 'text', text: buildInput(messages) }],
+            source: { kind: SOURCE_KIND },
+          })
+          const assembler = new BlockAssembler()
+          for await (const chunk of call.stream({
+            ...call.config,
+            messages: [msg],
+            system: classifierSystemPrompt(),
+            signal: d.signal,
+          })) {
+            d.signal.throwIfAborted()
+            assembler.push(chunk)
+          }
+          d.signal.throwIfAborted()
+          const text = extractTextContent(assembler.blocks(), { separator: '\n' })
+          const parsed = parseOutput(text)
+          if (parsed) return parsed
+        } catch {
+          if (signal?.aborted) return undefined
+          // try next candidate
+        }
+      }
+      return undefined
+    }
+
+    async *stream(options) {
+      const targetProvider = options.model // "model" is actually the target provider id
+      if (!targetProvider || targetProvider === SELF_PROVIDER) {
+        throw new Error('dsh-auto-model-router: no target provider selected')
+      }
+
+      const classification = await (async () => {
+        let result
+        for await (const value of this.classify(options.messages, options.signal)) {
+          result = value
+        }
+        return result
+      })()
+
+      let modelId
+      let effort
+      if (classification) {
+        modelId = pickModel(config, classification, targetProvider)
+        effort = classification.effort
+      } else {
+        if (config.onClassifyFailure === 'error') {
+          throw new Error('dsh-auto-model-router: classification failed')
+        }
+        modelId = config.fallbackModel
+      }
+
+      // Honor only efforts the target model declares.
+      let reasoningEffort
+      if (effort) {
+        try {
+          const info = await ctx.llm.resolveModelInfo(targetProvider, modelId, options.signal)
+          const efforts = (info?.reasoning?.efforts || []).map(e => String(e.id))
+          if (efforts.includes(effort)) reasoningEffort = effort
+        } catch { /* omit effort if capability cannot be resolved */ }
+      }
+
+      const realOptions = {
+        ...options,
+        provider: targetProvider,
+        model: modelId,
+        ...reasoningEffort ? { reasoningEffort } : {},
+      }
+      // options.system is the assembled conversation prompt and must be kept.
+      // The classifier's system prompt lives only inside classify(), so nothing leaks.
+
+      for await (const chunk of ctx.llm.stream(realOptions)) {
+        if (options.signal?.aborted) break
+        yield chunk
+      }
+    }
+  }
+
+  const handle = ctx.llm.registerAdapter([SELF_PROVIDER], new AutoRouterAdapter())
+  ctx.effect(() => () => handle(), 'auto-router.adapter()')
 }
