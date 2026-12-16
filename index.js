@@ -83,7 +83,7 @@ export const Config = z.object({
   classifier: z.object({
     provider: z.string().default('tencent-cloud'),
     model: z.string().default('hy4-flash'),
-    maxOutputTokens: z.number().min(16).max(1024).default(256),
+    maxOutputTokens: z.number().min(16).max(4096).default(1024),
     timeoutMs: z.number().min(100).max(30000).default(6000),
     maxInputBytes: z.number().min(256).default(12000),
     temperature: z.number().default(0),
@@ -142,7 +142,7 @@ function resolveConfig(raw) {
     enabled: c.enabled !== false,
     classifier: {
       candidates: candidates.map(x => ({ provider: x.provider, model: x.model })),
-      maxOutputTokens: clampInt(c.classifier?.maxOutputTokens, 16, 1024, 256),
+      maxOutputTokens: clampInt(c.classifier?.maxOutputTokens, 16, 4096, 1024),
       timeoutMs: clampInt(c.classifier?.timeoutMs, 100, 30000, 6000),
       maxInputBytes: clampInt(c.classifier?.maxInputBytes, 256, 1024 * 1024, 12000),
       temperature: typeof c.classifier?.temperature === 'number' ? c.classifier.temperature : 0,
@@ -230,7 +230,7 @@ function resolveModelInChannel(config, provider, spec, availableIds) {
 
 function classifierSystemPrompt() {
   return [
-    'You are a task classifier. Output ONLY one JSON object, no prose, no Markdown fences.',
+    'You are a task classifier. Output ONLY one JSON object, no prose, no Markdown fences. Emit the JSON immediately; do NOT reason step by step in your output.',
     'Schema: {"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1,"clarity":"high|medium|low","effort":"low|high|max","features":["image"],"reason":"short"}',
     'difficulty: 1-2 trivial, 3 moderate, 4-5 hard/long-horizon.',
     'clarity: high = self-contained; low = vague pronouns ("it/this/XX") depending on earlier turns.',
@@ -560,7 +560,8 @@ export function apply(ctx, rawConfig) {
             // tokens on reasoning and still emits the JSON within the cap.
             const efforts = (model?.reasoning?.efforts || []).map(e => String(e.id))
             const low = ['none', 'off', 'minimal', 'low', 'light'].find(name => efforts.includes(name))
-            return low ? { ...controls, reasoningEffort: low } : controls
+            const chosen = low || efforts[0] // first declared effort is usually the lowest
+            return chosen ? { ...controls, reasoningEffort: chosen } : controls
           })
           const msg = createUserMessage({
             content: [{ type: 'text', text: buildInput(messages) }],
@@ -581,6 +582,20 @@ export function apply(ctx, rawConfig) {
             assembler.push(chunk)
           }
           d.signal.throwIfAborted()
+          // A provider error can arrive as a 'finish' chunk rather than a throw
+          // (e.g. 402 arrears). Treat it as a failed candidate and try the next.
+          const finish = assembler.finish
+          if (finish?.kind === 'error') {
+            appendRouteLog(config, {
+              event: 'classify-error',
+              session: targetProvider,
+              provider: candidate.provider,
+              model: candidate.model,
+              code: finish.failure?.code ?? null,
+              message: String(finish.failure?.message || '').slice(0, 240),
+            })
+            continue
+          }
           const text = extractTextContent(assembler.blocks(), { separator: '\n' })
           const parsed = parseOutput(text)
           if (parsed) return parsed
@@ -625,6 +640,23 @@ export function apply(ctx, rawConfig) {
       const targetProvider = options.model // "model" is actually the target provider id
       if (!targetProvider || targetProvider === SELF_PROVIDER) {
         throw new Error('dsh-auto-model-router: no target provider selected')
+      }
+
+      // Auxiliary one-shot calls (session title, wiki recall, ...) declare a
+      // purpose. They are not user turns: serve them directly on the channel's
+      // cheapest model, never classify them (their long injected text would
+      // otherwise burn the classifier's entire output cap).
+      if (options.purpose) {
+        const available = await ctx.llm.listModels(targetProvider).catch(() => [])
+        const ids = (available || []).map(m => m.id)
+        const cheap = resolveModelInChannel(config, targetProvider, '@cheap-batch', ids) || config.fallbackModel
+        appendRouteLog(config, { event: 'aux', session: options.sessionId ? String(options.sessionId) : 'aux', channel: targetProvider, purpose: options.purpose, model: cheap })
+        const auxOptions = { ...options, provider: targetProvider, model: cheap }
+        for await (const chunk of ctx.llm.stream(auxOptions)) {
+          if (options.signal?.aborted) break
+          yield chunk
+        }
+        return
       }
 
       const sessionId = options.sessionId ? String(options.sessionId) : '__default__'

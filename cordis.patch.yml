@@ -6,7 +6,7 @@
         classifier:
           provider: tencent-cloud
           model: hy4-flash
-          maxOutputTokens: 256             # 给"保留式思考"留空间，否则 JSON 被思考吃掉
+          maxOutputTokens: 1024           # 给 thinking 模型的思考留空间，否则 JSON 被思考吃掉
           timeoutMs: 6000
           maxInputBytes: 12000
           temperature: 0
