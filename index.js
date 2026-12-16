@@ -558,11 +558,24 @@ export function apply(ctx, rawConfig) {
           const text = extractTextContent(assembler.blocks(), { separator: '\n' })
           const parsed = parseOutput(text)
           if (parsed) return parsed
-        } catch {
+        } catch (error) {
           if (signal?.aborted) return undefined
+          appendRouteLog(config, {
+            event: 'classify-error',
+            session: targetProvider,
+            provider: candidate.provider,
+            model: candidate.model,
+            code: error?.code ?? error?.failure?.code ?? null,
+            message: String(error?.message || error?.failure?.message || error).slice(0, 240),
+          })
           // try next candidate
         }
       }
+      appendRouteLog(config, {
+        event: 'classify-empty',
+        session: targetProvider,
+        note: 'all classifier candidates failed or returned unparseable output',
+      })
       return undefined
     }
 
