@@ -242,10 +242,11 @@ function resolveModelInChannel(config, provider, spec, availableIds) {
 function classifierSystemPrompt() {
   return [
     'Reply with ONE JSON object only. No thinking, no prose, no fences. Output the JSON as your first token.',
-    '{"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1-5,"clarity":"high|medium|low","effort":"low|high|max","features":[],"reason":"short"}',
+    '{"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1-5,"clarity":"high|medium|low","effort":"low|high|max","features":[],"generative":false,"reason":"short"}',
     'difficulty: 1-2 trivial, 3 moderate, 4-5 hard/long-horizon. clarity low = vague pronouns depending on earlier turns.',
     'effort: low trivial/vague, high moderate, max hard architecture/deep reasoning.',
-    `features (0+ of ${FEATURES.join(', ')}): image=understand an attached image; drawing=draw SVG/UI/chart by code; long-context=large docs; realtime=fast interactive; cheap=bulk/offline.`,
+    'generative: true ONLY if this turn asks to CREATE new drawing/code content NOW; false for saving/writing/moving an already-specified artifact, quoting prior constraints, or referring to previous work.',
+    `features (0+ of ${FEATURES.join(', ')}): image=understand an attached image; drawing=CREATE A NEW SVG/UI/chart/icon by writing code NOW (NOT drawing: saving/writing/moving an already-specified SVG, quoting constraints, or referring to a previous drawing); long-context=large docs; realtime=fast interactive; cheap=bulk/offline.`,
     'Judge ONLY the supplied task text. Do not answer it.',
   ].join('\n')
 }
@@ -301,6 +302,7 @@ function parseOutput(text) {
     clarity: ['high', 'medium', 'low'].includes(obj.clarity) ? obj.clarity : 'medium',
     effort: EFFORTS.includes(obj.effort) ? obj.effort : undefined,
     features,
+    generative: obj.generative === true,
     reason: typeof obj.reason === 'string' ? obj.reason.slice(0, 200) : '',
   }
 }
@@ -389,17 +391,18 @@ function resolvePrice(config, provider, modelId, livePrices) {
  */
 function decideWithCost(config, classification, current, target, provider, livePrices, state) {
   // `target` is a model id string; every branch returns a model id string.
-  // Capability features (drawing/image/realtime/long-context) are HARD
-  // requirements: the capability tag's model wins over cost/sticky logic.
-  // Otherwise a short "retry" of a drawing task gets pinned to the cheap
-  // model just because its difficulty was judged low.
+  // A capability tag wins over cost/sticky logic ONLY when the CLASSIFIER says
+  // the turn is generative (creating new content now), not a save/reference
+  // of an existing artifact. The decision belongs to the classifier, not to
+  // keyword matching in plugin code.
   const features = classification?.features || []
-  if (features.some(f => ['drawing', 'image', 'realtime', 'long-context'].includes(f))) {
+  if (classification?.generative && features.some(f => ['drawing', 'image', 'realtime', 'long-context'].includes(f))) {
     appendRouteLog(config, {
       event: 'capability-override',
       turn: state?.turn ?? null,
       channel: provider,
       features,
+      generative: true,
       selected: target,
       previous: current?.model ?? null,
     })
