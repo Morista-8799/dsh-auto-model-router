@@ -103,6 +103,10 @@ export const Config = z.object({
   excludeModels: z.array(z.string()).default([]),
   // Cost-aware switching (maintainer-owned price table from prices.js).
   costAware: z.boolean().default(true),
+  switching: z.object({
+    stickyTurns: z.number().min(0).default(3),
+    sameProviderPreferred: z.boolean().default(true),
+  }).default({}),
   // Assumed tokens used to weigh a route change: input/output per turn.
   costEstimate: z.object({
     inputTokens: z.number().min(0).default(20000),
@@ -152,6 +156,10 @@ function resolveConfig(raw) {
     routes: Array.isArray(c.routes) ? c.routes.filter(r => r?.when && typeof r.use === 'string') : [],
     excludeModels: Array.isArray(c.excludeModels) ? c.excludeModels : [],
     costAware: c.costAware !== false,
+    switching: {
+      stickyTurns: clampInt(c.switching?.stickyTurns, 0, 100, 3),
+      sameProviderPreferred: c.switching?.sameProviderPreferred !== false,
+    },
     costEstimate: {
       inputTokens: clampInt(c.costEstimate?.inputTokens, 0, 1e7, 20000),
       outputTokens: clampInt(c.costEstimate?.outputTokens, 0, 1e7, 2000),
@@ -377,6 +385,7 @@ function resolvePrice(config, provider, modelId, livePrices) {
  *    a silent cheap model).
  */
 function decideWithCost(config, classification, current, target, provider, livePrices, state) {
+  // `target` is a model id string; every branch returns a model id string.
   if (!config.costAware) return target
   if (!current || current.model === target) return target
   if (state.lastSwitchTurn !== undefined && state.turn - state.lastSwitchTurn < config.switching.stickyTurns) {
@@ -761,7 +770,7 @@ export function apply(ctx, rawConfig) {
               && (!effort || effort === 'low')) {
             effort = 'max'
           }
-          primaryModel = decideWithCost(config, classification, state.current, { provider: targetProvider, model: ruleModel }, targetProvider, livePrices, state)
+          primaryModel = decideWithCost(config, classification, state.current, ruleModel, targetProvider, livePrices, state)
         }
       } else {
         if (config.onClassifyFailure === 'error') {
