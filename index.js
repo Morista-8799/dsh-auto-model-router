@@ -164,20 +164,17 @@ export function apply(ctx, rawConfig) {
       return providers.map(p => ({ provider: SELF_PROVIDER, id: p.id, name: p.name }))
     }
 
-    async resolveModel(provider, model, signal) {
-      if (provider !== SELF_PROVIDER) return { provider, id: model, name: model }
-      // Report capabilities of the configured classifier-ish default so the
-      // selector can render; concrete choice happens in stream().
-      const real = await this.resolveRealModel(model, config.fallbackModel, signal)
-      return real
-    }
-
-    async resolveRealModel(targetProvider, modelId, signal) {
-      try {
-        return await ctx.llm.resolveModelInfo(targetProvider, modelId, signal)
-      } catch {
-        return { provider: targetProvider, id: modelId, name: modelId }
+    async resolveModel(provider, model) {
+      // DSH validates that provider/id mirror the request exactly: the Auto
+      // adapter must describe its own virtual model, not the real provider's
+      // metadata (that would fail INVALID_MODEL_INFO). The model id here is a
+      // target provider id; show that provider's display name as the label.
+      let name = model
+      if (provider === SELF_PROVIDER) {
+        const found = ctx.llm.listProviders().find(p => p.id === model)
+        if (found) name = found.name
       }
+      return { provider, id: model, name }
     }
 
     async *classify(messages, signal) {
