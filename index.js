@@ -620,6 +620,12 @@ function getLivePrices(ctx) {
 export function apply(ctx, rawConfig) {
   const config = resolveConfig(rawConfig)
   if (!config.enabled) return
+  // Capture the SERVICES during the live apply, not `ctx.llm` back over the
+  // context on every future step. Cordis can resolve to an inactive service
+  // scope when nested calls cross provider/preset boundaries; a stable service
+  // handle must not be re-looked-up through a stale ctx after every assistant
+  // step of a real repository task.
+  const llm = ctx.llm
 
   // Per-session memory of the last REAL model chosen for this Auto route.
   // Used only for cost-aware switching; ephemeral (resets on restart), which is
@@ -802,7 +808,7 @@ export function apply(ctx, rawConfig) {
 
     async listModels(provider) {
       if (provider !== SELF_PROVIDER) return []
-      const providers = ctx.llm.listProviders().filter(p => p.id !== SELF_PROVIDER)
+      const providers = llm.listProviders().filter(p => p.id !== SELF_PROVIDER)
       return providers.map(p => ({ provider: SELF_PROVIDER, id: p.id, name: p.name }))
     }
 
@@ -813,7 +819,7 @@ export function apply(ctx, rawConfig) {
       // target provider id; show that provider's display name as the label.
       let name = model
       if (provider === SELF_PROVIDER) {
-        const found = ctx.llm.listProviders().find(p => p.id === model)
+        const found = llm.listProviders().find(p => p.id === model)
         if (found) name = found.name
       }
       const info = { provider, id: model, name }
@@ -823,7 +829,7 @@ export function apply(ctx, rawConfig) {
       if (provider === SELF_PROVIDER) {
         let capacity = 0
         try {
-          const real = await ctx.llm.resolveModelInfo(model, config.fallbackModel, signal)
+          const real = await llm.resolveModelInfo(model, config.fallbackModel, signal)
           if (real?.context?.contextWindow > 0) {
             capacity = real.context.contextWindow
             info.context = real.context
@@ -832,10 +838,10 @@ export function apply(ctx, rawConfig) {
         } catch { /* try the first advertised model below */ }
         if (!capacity) {
           try {
-            const models = await ctx.llm.listModels(model)
+            const models = await llm.listModels(model)
             for (const m of models) {
               try {
-                const real = await ctx.llm.resolveModelInfo(model, m.id, signal)
+                const real = await llm.resolveModelInfo(model, m.id, signal)
                 if (real?.context?.contextWindow > 0) {
                   capacity = real.context.contextWindow
                   info.context = real.context
@@ -874,7 +880,7 @@ export function apply(ctx, rawConfig) {
       for (const candidate of candidates) {
         try {
           using d = deadline(signal, config.classifier.timeoutMs, TIMEOUT_CODE)
-          const call = await ctx.llm.prepareCall({
+          const call = await llm.prepareCall({
             provider: candidate.provider,
             model: candidate.model,
             maxTokens: config.classifier.maxOutputTokens,
@@ -953,6 +959,8 @@ export function apply(ctx, rawConfig) {
             code: failure?.code ?? null,
             status: failure?.status ?? null,
             message: String(failure?.message || error).slice(0, 240),
+            stack: String(error?.stack || '').slice(0, 700),
+            availableCandidates: targetAvailable?.length ?? 0,
           })
           // try next candidate
         }
@@ -976,7 +984,7 @@ export function apply(ctx, rawConfig) {
       // cheapest model, never classify them (their long injected text would
       // otherwise burn the classifier's entire output cap).
       if (options.purpose) {
-        const available = await ctx.llm.listModels(targetProvider).catch(() => [])
+        const available = await llm.listModels(targetProvider).catch(() => [])
         const ids = (available || []).map(m => m.id)
         // Auxiliary calls should not keep pouring usage costs into a model the
         // main route already found unavailable for this provider.
@@ -987,7 +995,7 @@ export function apply(ctx, rawConfig) {
         const auxOptions = { ...options, provider: targetProvider, model: cheap }
         try {
           let auxFailure
-          for await (const chunk of ctx.llm.stream(auxOptions)) {
+          for await (const chunk of llm.stream(auxOptions)) {
             if (chunk?.type === 'finish'
                 && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
               auxFailure = chunk.reason.failure
@@ -1052,7 +1060,7 @@ export function apply(ctx, rawConfig) {
       // -> no hy4-flash): never send a model id the channel doesn't have.
       let availableIds = []
       try {
-        const offered = await ctx.llm.listModels(targetProvider)
+        const offered = await llm.listModels(targetProvider)
         availableIds = (offered || []).map(m => m.id)
       } catch { /* fall through: resolveModelInChannel handles empty list */ }
 
@@ -1212,7 +1220,7 @@ export function apply(ctx, rawConfig) {
         let reasoningEffort
         let defaultReasoningEffort
         try {
-          const info = await ctx.llm.resolveModelInfo(targetProvider, modelId, options.signal)
+          const info = await llm.resolveModelInfo(targetProvider, modelId, options.signal)
           defaultReasoningEffort = info?.reasoning?.defaultEffort
           const efforts = (info?.reasoning?.efforts || []).map(e => String(e.id))
           if (effort) {
@@ -1250,7 +1258,7 @@ export function apply(ctx, rawConfig) {
         // usage trace or become immune to fallback merely for emitting usage.
         const pendingMetadata = []
         try {
-          for await (const chunk of ctx.llm.stream(realOptions)) {
+          for await (const chunk of llm.stream(realOptions)) {
             if (!produced && ['usage', 'replay-state'].includes(chunk?.type)) {
               pendingMetadata.push(chunk)
               continue
@@ -1301,7 +1309,7 @@ export function apply(ctx, rawConfig) {
   }
 
   const adapter = new AutoRouterAdapter()
-  const handle = ctx.llm.registerAdapter([SELF_PROVIDER], adapter)
+  const handle = llm.registerAdapter([SELF_PROVIDER], adapter)
   ctx.effect(() => () => handle(), 'auto-router.adapter()')
 
   // Orchestration lives in the agent/pre-step waterfall: it is awaited, has the
@@ -1332,7 +1340,7 @@ export function apply(ctx, rawConfig) {
         const key = currentTurnKey(classificationMessages)
         let availableIds = []
         try {
-          const offered = await ctx.llm.listModels(targetProvider)
+          const offered = await llm.listModels(targetProvider)
           availableIds = (offered || []).map(m => m.id)
         } catch { /* fall through */ }
         const blocked = unavailable.get(targetProvider) || new Set()

@@ -111,6 +111,7 @@
 | 22 | 只有少量候选的中转站持续调用失效模型，`upstream_unavailable` 不回退 | 只认少数 model-not-found 类错误；usage 元数据曾被视为已开始输出 | 识别 503 上游无渠道与 code_plan 变体，未输出正文才换模型；元数据先缓冲、失败即丢弃，成功才交给下游；辅助请求也绕开本会话黑名单 |
 | 23 | 同一用户请求在 agent 后续 step 里反复各派 2 个子 agent，累计扩增上下文并请烧钱 | 将"每步重新分类"误当作"每步都可重新编排"，没有 task idempotency guard | 一次性委派键为用户任务 id 加目标通道，**在 await 启动孩子之前**就预占；后续 step 即使仍给出同样 subtasks 也必须跳过；显式重试或换通道才允许新轮次。插件自动 goal 额外传入 `maxGoalRounds` 默认 8（原生官方默认 256），只限自建目标 |
 | 24 | 真实复杂任务过不了分类，JSON 输出为空，还重复撞失效上游 | 1024 tokens 全被 thinking 吞掉；分类失败原先不记黑名单，辅助调用也再撞死模型 | 分类预算默认 4096 / 20s；分类终态错误和异常按 isUnavailable 共同拉黑、影响下一步分类与辅助请求；保留严格 fail，不偷塞任意便宜模型做复杂任务 |
+| 25 | 真正执行仓库任务若干步后报 `cannot get required service "llm" in inactive context` | 每个后续 step 重新通过 `ctx.llm` 走 Cordis 上下文解析，可能命中失活 scope | apply 时固定捕获服务 `const llm = ctx.llm`，后续投递/分类/辅助调用都用该句柄；错误日志补 stack 和候选数；用"加载后再访问 ctx.llm 必抛"的 mock 验证 |
 
 ## 7. DSH API 硬约束清单（查证过的，勿假设）
 

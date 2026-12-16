@@ -522,5 +522,40 @@ for await (const _ of adapter.stream({
 })) { /* auxiliary titles should choose the healthy route */ }
 assert.equal(forwardedOptions.at(-1).model, 'healthy-one', 'even title generation skips the dead upstream')
 
+// Cordis lifecycle seam: once apply() has acquired the service, ANY further
+// `ctx.llm` access is made to fail. Routing must use the captured service in
+// subsequent classification/prestep/main/aux calls, not repeatedly resolve it.
+let capturedLlmPreStep
+let llmAccesses = 0
+const serviceLifeCycleCtx = {
+  ...context,
+  on: (_name, cb) => { onCreatedServiceLife = cb },
+}
+let onCreatedServiceLife
+Object.defineProperty(serviceLifeCycleCtx, 'llm', {
+  configurable: true,
+  get() {
+    if (llmAccesses++ > 0) throw new Error('cannot get required service "llm" in inactive context')
+    return context.llm
+  },
+})
+const serviceLifeAgent = {
+  id: 'session-service-lifecycle',
+  ctx: { on: (_n, fn) => { capturedLlmPreStep = fn }, effect: fn => fn() },
+}
+plugin.apply(serviceLifeCycleCtx, { enabled: true, diagnostics: false })
+onCreatedServiceLife({ agent: serviceLifeAgent })
+await capturedLlmPreStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent: serviceLifeAgent,
+  messages: [{ ...original, id: 'human-stable-service' }],
+  signal: new AbortController().signal,
+}, next)
+for await (const _ of adapter.stream({
+  provider: 'auto-router', model: 'tencent-cloud', purpose: 'session-title',
+  messages: [{ ...original, id: 'human-stable-service' }],
+})) { /* no exception means the captured LLM service is still used */ }
+assert.equal(llmAccesses, 1, 'LLM service is captured once at apply, never re-resolved on an inactive scope')
+
 console.log('PASS: real plugin apply; goal creation, phase-aware goal rounds, cached classification, and explicit child routes verified.')
 process.exitCode = 0
