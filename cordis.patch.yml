@@ -29,7 +29,7 @@
         # 能力标签（domain×特性），按所选通道实际提供的模型解析，版本感知（1214>1017）。
         # 完整默认值在 index.js DEFAULT_TAGS；这里可覆盖任一标签的候选优先级。
         tags:
-          coding-fast: [deepseek-flash, deepseek-v4.1-flash, glm-5.3-flash, mimo-v2.6-flash, hy4-flash, flash]
+          coding-fast: [deepseek-flash, deepseek-v4.1-flash, glm-5.3-flash, mimo-v2.6-flash, hy4-flash, glm-5.3, flash]
           coding-deep: [deepseek-v4-pro, glm-5.4, minimax-m4, mimo-v2.6-pro, hy4, qwen4-max]
           reasoning: [minimax-m4, deepseek-v4.1-flash, mimo-v2.6-pro, glm-5.4, deepseek-v4-pro, qwen4-max]
           writing: [kimi-k3.1-pro, glm-5.4, minimax-m4, kimi-k3, deepseek-v4.1-flash]

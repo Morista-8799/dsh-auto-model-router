@@ -587,7 +587,11 @@ export const PRICE_TABLE = {
 
 /** Look up unit prices for one provider/model. Returns null when unknown. */
 export function lookupPrice(provider, model) {
-  const p = PRICE_TABLE[provider]
+  // Provider ids in a profile vary (zai vs zhipu-official, xiaomi vs
+  // mimo-official). Map common aliases before lookup.
+  const ALIASES = { zai: 'zhipu-official', xiaomi: 'mimo-official', miMo: 'mimo-official', valc: 'volcengine-ark', ark: 'volcengine-ark' }
+  const key = ALIASES[provider] || provider
+  const p = PRICE_TABLE[key] || PRICE_TABLE[provider]
   if (!p) return null
   if (p.models[model]) return p.models[model]
   // fuzzy: model id may carry a version suffix not in the table

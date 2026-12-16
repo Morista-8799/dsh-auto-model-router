@@ -38,7 +38,7 @@ const FEATURES = ['image', 'drawing', 'long-context', 'realtime', 'cheap']
  */
 const DEFAULT_TAGS = {
   // --- domain tags ---
-  'coding-fast': ['deepseek-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'flash'],
+  'coding-fast': ['deepseek-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'glm-5.3', 'flash'],
   'coding-deep': ['deepseek-v4-pro', 'glm-5.4', 'minimax-m4', 'mimo-v2.6-pro', 'hy4', 'qwen4-max'],
   'reasoning': ['minimax-m4', 'deepseek-v4.1-flash', 'mimo-v2.6-pro', 'glm-5.4', 'deepseek-v4-pro', 'qwen4-max'],
   'writing': ['kimi-k3.1-pro', 'glm-5.4', 'minimax-m4', 'kimi-k3', 'deepseek-v4.1-flash'],
@@ -162,22 +162,41 @@ function versionOf(id) {
   return nums.length ? Math.max(...nums) : 0
 }
 
+/** Premium speed variants that must NOT satisfy a generic 'flash' pattern. */
+const PREMIUM_SPEED = /flashx|highspeed|ultra[-_]?speed|turbo/i
+
 function resolveModelInChannel(config, provider, spec, availableIds) {
   const ids = availableIds.map(id => String(id))
   if (!ids.length) return null
   const pickTag = (tag) => {
     const patterns = config.tags[tag] || []
+    // Only the realtime tag is allowed to pick premium speed variants.
+    const allowPremium = tag === 'realtime'
+    const pool = allowPremium ? ids : ids.filter(id => !PREMIUM_SPEED.test(id))
+    const effectivePool = pool.length ? pool : ids // if that removes everything, use all
     for (const pattern of patterns) {
       const p = pattern.toLowerCase()
+      // A generic 'flash' pattern must not match 'flashx'/highspeed variants.
+      const usePool = (!allowPremium && p === 'flash') ? effectivePool.filter(id => !PREMIUM_SPEED.test(id)) : effectivePool
       // version-aware: among all ids matching this pattern, take the newest version
-      const matches = ids.filter(id => id.toLowerCase().includes(p))
+      const matches = usePool.filter(id => id.toLowerCase().includes(p))
       if (matches.length) {
         let best = matches[0]
         for (const id of matches) if (versionOf(id) > versionOf(best)) best = id
         return best
       }
     }
-    return ids[0] // last resort: the channel's first model
+    // Last resort: pick the CHEAPEST non-premium model using the bundled price
+    // table, so a channel without a real flash tier (e.g. zai has only flashx)
+    // doesn't silently route "cheap" work to a premium variant.
+    if (effectivePool.length > 1) {
+      const priced = effectivePool
+        .map(id => ({ id, p: lookupPrice(provider, id) }))
+        .filter(x => x.p)
+        .sort((a, b) => (a.p.i + a.p.o) - (b.p.i + b.p.o))
+      if (priced.length) return priced[0].id
+    }
+    return effectivePool[0] || ids[0]
   }
   if (typeof spec === 'string' && spec.startsWith('@')) {
     return pickTag(spec.slice(1))
