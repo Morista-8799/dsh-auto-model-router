@@ -29,12 +29,12 @@ classifier:
     - { provider: tencent-cloud, model: hy4-flash }
     - { provider: tencent-cloud, model: deepseek/deepseek-flash }
     - { provider: hy4, model: hy4-flash }
-  maxOutputTokens: 64              # 16–64
+  maxOutputTokens: 256             # 16–1024，给保留式思考留空间
   timeoutMs: 6000                  # 单次分类超时
   maxInputBytes: 12000
   temperature: 0
 fallbackModel: hy4-flash           # 分类失败时在该通道内用的模型
-onClassifyFailure: fallback        # fallback | error
+onClassifyFailure: error           # 严格模式：分类失败直接报错，不静默用 flash 兜底
 excludeModels: [glm-5.3-flash, qwen3.8-27b]
 tags:                              # 能力标签 → 候选模型 id 模式（按优先级）
   coding-fast: [deepseek-flash, deepseek-v4.1-flash, glm-5.3-flash, flash]
@@ -93,7 +93,8 @@ routes:                            # 显式覆盖（可选），大部分情况�
 
 - **分类器输出**：`{"domain","difficulty","clarity","effort","features":["image"],"reason"}`。`features` 含 `image`（看图）/`drawing`（画图）/`long-context`/`realtime`/`cheap`。`clarity: low`（指代模糊）时避开 `excludeModels`——用户实测 GLM-Flash、Qwen 某型号在模糊指令下会过度思考 10–20 分钟。
 - **推理参数**：只自动选择 `reasoningEffort`（目标模型支持时）；`temperature`/`maxTokens`/`stop` 不设置（DSH 无受支持的每轮覆盖 API）。
-- **路由失败**：分类全部失败 → 按 `onClassifyFailure`；目标模型无效 → 报错（不静默降级到便宜模型）。
+- **路由失败**：分类全部失败 → 按 `onClassifyFailure`（默认 `error`，严格模式直接报错，避免"分类坏了却静默用 flash 跑复杂任务"）；目标模型无效 → 报错。
+- **分类器模型**：优先用所选通道内实际存在的 flash 模型（如 tencent-cloud 的 `deepseek-flash`=1214 别名），避免硬编码 id 在该通道不存在（UNKNOWN_MODEL）。`maxOutputTokens` 默认 256，给"保留式思考"留空间——太小会导致 JSON 被思考吃掉、解析失败。分类失败的具体原因记在诊断日志（`classify-error`/`classify-unparseable`）。
 - **幽灵模型（provider 列出但已下线）**：某些 key 的"获取全部模型"会带出已下架/无权限的模型名（如小米曾返回 MiMo-V2.5 系）。调用这类模型失败（`MODEL_UNSUPPORTED`/`UNKNOWN_MODEL`/404/400 model not found）时，插件把它加入本会话黑名单，自动换其他候选模型重试（最多 `maxModelRetries` 次）；限流/鉴权/服务端错误不换模型（换了也没用）。黑名单重启后清空，以便 provider 修复列表后能重新探测。
 - **goal 续跑**：对 Auto 会话同样适用——每条请求都重新分类，不会因 goal 而冻结模型。
 

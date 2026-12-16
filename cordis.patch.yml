@@ -6,16 +6,15 @@
         classifier:
           provider: tencent-cloud
           model: hy4-flash
-          maxOutputTokens: 64
+          maxOutputTokens: 256             # 给"保留式思考"留空间，否则 JSON 被思考吃掉
           timeoutMs: 6000
           maxInputBytes: 12000
           temperature: 0
+          # 跨通道兜底候选（通常不用：分类器优先用所选通道内的 flash 模型）
           candidates:
             - { provider: tencent-cloud, model: hy4-flash }
-            - { provider: tencent-cloud, model: deepseek/deepseek-flash }
-            - { provider: hy4, model: hy4-flash }
         fallbackModel: hy4-flash
-        onClassifyFailure: fallback
+        onClassifyFailure: error          # 严格模式：分类失败直接报错，不静默用 flash 兜底
         excludeModels:
           - glm-5.3-flash
           - glm-5.3-flashx
@@ -36,6 +35,8 @@
         # 能力标签（domain×特性），按所选通道实际提供的模型解析，版本感知（1214>1017）。
         # 完整默认值在 index.js DEFAULT_TAGS；这里可覆盖任一标签的候选优先级。
         tags:
+          # 'deepseek-flash' = V4.1-Flash-1214 最新版别名，排在版本化 1017 前
+          flash: [deepseek-flash, deepseek-v4.1-flash, glm-5.3-flash, mimo-v2.6-flash, hy4-flash, flash]
           coding-fast: [deepseek-flash, deepseek-v4.1-flash, glm-5.3-flash, mimo-v2.6-flash, hy4-flash, glm-5.3, flash]
           coding-deep: [deepseek-v4-pro, glm-5.4, minimax-m4, mimo-v2.6-pro, hy4, qwen4-max]
           reasoning: [minimax-m4, deepseek-v4.1-flash, mimo-v2.6-pro, glm-5.4, deepseek-v4-pro, qwen4-max]

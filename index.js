@@ -61,7 +61,9 @@ const DEFAULT_TAGS = {
   'realtime': ['mimo-v2.6-pro-ultraspeed', 'minimax-m4-highspeed', 'glm-5.3-flashx', 'flash'],
   'cheap-batch': ['mimo-v2.6-flash', 'deepseek-v4.1-flash-economy', 'glm-5.3-flash', 'minimax-m3.1-flash', 'flash'],
   // back-compat aliases
-  flash: ['deepseek-v4.1-flash', 'deepseek-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'flash'],
+  // 'deepseek-flash' is the V4.1-Flash-1214 alias (latest); put it before the
+  // versioned 1017 pattern so the newest model wins for the flash role.
+  flash: ['deepseek-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4-flash', 'flash'],
   balanced: ['deepseek-v4.1-flash', 'glm-5.4', 'mimo-v2.6-pro', 'hy4', 'minimax-m4'],
   pro: ['deepseek-v4-pro', 'glm-5.4', 'minimax-m4', 'mimo-v2.6-pro', 'hy4'],
 }
@@ -81,7 +83,7 @@ export const Config = z.object({
   classifier: z.object({
     provider: z.string().default('tencent-cloud'),
     model: z.string().default('hy4-flash'),
-    maxOutputTokens: z.number().min(16).max(64).default(64),
+    maxOutputTokens: z.number().min(16).max(1024).default(256),
     timeoutMs: z.number().min(100).max(30000).default(6000),
     maxInputBytes: z.number().min(256).default(12000),
     temperature: z.number().default(0),
@@ -140,7 +142,7 @@ function resolveConfig(raw) {
     enabled: c.enabled !== false,
     classifier: {
       candidates: candidates.map(x => ({ provider: x.provider, model: x.model })),
-      maxOutputTokens: clampInt(c.classifier?.maxOutputTokens, 16, 64, 64),
+      maxOutputTokens: clampInt(c.classifier?.maxOutputTokens, 16, 1024, 256),
       timeoutMs: clampInt(c.classifier?.timeoutMs, 100, 30000, 6000),
       maxInputBytes: clampInt(c.classifier?.maxInputBytes, 256, 1024 * 1024, 12000),
       temperature: typeof c.classifier?.temperature === 'number' ? c.classifier.temperature : 0,
@@ -522,14 +524,22 @@ export function apply(ctx, rawConfig) {
     }
 
     async *classify(messages, signal, targetProvider, targetAvailable) {
-      // Build candidate list: configured ones first, then a channel-local flash
-      // fallback so a channel with only its own models (e.g. xiaomi) still works.
-      const candidates = [...config.classifier.candidates]
+      // Classifier must work for WHATEVER channel the user selected. Prefer a
+      // cheap model inside that channel; fall back to the configured cross-
+      // channel candidates only if the channel offers nothing usable.
+      const candidates = []
       if (targetProvider && targetAvailable?.length) {
         const localFlash = resolveModelInChannel(config, targetProvider, '@flash', targetAvailable)
-        if (localFlash && !candidates.some(c => c.provider === targetProvider && c.model === localFlash)) {
-          candidates.push({ provider: targetProvider, model: localFlash })
+        if (localFlash) candidates.push({ provider: targetProvider, model: localFlash })
+        // second choice inside channel: a balanced model (flash output may be
+        // too short/thinking-heavy to produce parseable JSON)
+        const localBalanced = resolveModelInChannel(config, targetProvider, 'balanced', targetAvailable)
+        if (localBalanced && !candidates.some(c => c.model === localBalanced)) {
+          candidates.push({ provider: targetProvider, model: localBalanced })
         }
+      }
+      for (const c of config.classifier.candidates) {
+        if (!candidates.some(x => x.provider === c.provider && x.model === c.model)) candidates.push({ provider: c.provider, model: c.model })
       }
       for (const candidate of candidates) {
         try {
@@ -558,6 +568,13 @@ export function apply(ctx, rawConfig) {
           const text = extractTextContent(assembler.blocks(), { separator: '\n' })
           const parsed = parseOutput(text)
           if (parsed) return parsed
+          appendRouteLog(config, {
+            event: 'classify-unparseable',
+            session: targetProvider,
+            provider: candidate.provider,
+            model: candidate.model,
+            output: String(text || '').slice(0, 400),
+          })
         } catch (error) {
           if (signal?.aborted) return undefined
           appendRouteLog(config, {
