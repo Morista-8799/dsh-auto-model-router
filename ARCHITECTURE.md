@@ -92,6 +92,8 @@
 | 6 | 辅助请求被分类、撑爆输入 | `agent-default-model` 是 auto-router，内部调用全进 adapter | `purpose` 快路径 + aux 降级 |
 | 7 | `Cannot read properties of undefined (reading 'stickyTurns')` | 重构删了 `switching` 定义但 `decideWithCost` 仍读 | 补回 schema/resolveConfig；并统一 `decideWithCost` 返回字符串 |
 | 15 | 误将官方 `subagentModelSelection` 设置当成"启用则允许插件选、不启用则禁用插件选"的开关，导致用户不开设置就完全禁用插件能力 | 把顾问插件自废武功、放弃"agent 指定"档 | 删数量上限给官方；插件在 Auto 通道内自由选模型（用户通道选择≥插件授权），仅受官方白名单（若启用）收紧 |
+| 16 | goal 每一轮固定到同一模型（`features:[drawing]`，`@drawing`，同一 flagship） | `<goal_round>` 内有完整目标但无"当前阶段进展"；分类器只会抓最显眼关键词 | goal round 输入增加当前 round + 上一条 assistant 进展摘要；系统提示按当前阶段判断，其他阶段全文仅背景；phase-aware 已加 mock 验证 |
+- **嵌套编排风险（代码审查时预防）**：子 agent 模型若省略 `agentOptions`，会继承 `auto-router/<通道>`，在子会话再次触发分类+编排。已强制显式真实路由，找不到真实路由宁可跳过该子任务（`dispatch-skip`），不让继承递归烧轮次。
 | 8 | 画图轮被压回 hy4-flash | 能力标签被 `difficulty` 成本逻辑否决 | `generative` 分类器字段 + `capability-override` |
 | 9 | "写入 SVG" 花 514K tok | 分类器把带 SVG 约束的保存操作误标 drawing → override 强推 thinking 旗舰，18 个 step 过度工程 | `drawing` 定义收紧 + `generative` 门槛，**判断交给分类器，不用关键词** |
 | 10 | 第一轮画图用最便宜 hy4-flash（33K），写文件却上旗舰 | `buildInput` 取"最后一条 user-role 消息"命中 `skill-catalog`(form:catalog) 注入 → 误判 general/1 | 筛选 `kind==='user' && !form` |
@@ -146,6 +148,7 @@
 
 - 测试 prompt 套路：任务描述 + "路由测试，请不要真的执行，只回复'收到'"；出字即停省 token。
 - 日志：`D:\Yiduo\dsh_home_dev\auto-router\route-log.jsonl`；会话日志 zstd 用 `node:zlib` 解压。
+- `node --check index.js`，真实 Config schema 在本机 schemastery 校验（orchestration 默认值）。`tests/orchestration-mock.mjs` 用少量 DSH mock seams 加载**真实 index.js**，零网络验证 goal 创建、goal 当前阶段、pre-step 分类缓存、显式真实子模型和聚合输出；测试关闭诊断，不向真实日志造假会话。
 - 每次改代码后：`node --check`（用 Electron `ELECTRON_RUN_AS_NODE=1`）、Config schema 实测、标签解析 probe、commit + push + `remove_bundle`/`install_bundle` 重装；**必须开新会话**（旧 agent 内存里是旧代码）。
 - 安装结果看 `application: applied`；better-sidebar 的 `ERR_PACKAGE_PATH_NOT_EXPORTED` 警告是既有问题，与本插件无关。
 

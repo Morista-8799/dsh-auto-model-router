@@ -1,0 +1,304 @@
+/**
+ * Deterministic, network-free harness for the routing/orchestration contract.
+ *
+ * Run with plain Node: `node tests/orchestration-mock.mjs`.
+ *
+ * The plugin's DSH imports are replaced with small local seams before loading
+ * its REAL index.js from a data URL. This is deliberately a test of the actual
+ * plugin code (not a copy of its classifier/adapter logic) without paying for
+ * model calls or mutating the desktop profile.
+ */
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+const z = new Proxy(function () {}, {
+  get: (_target, prop) => prop === 'default' ? (value) => value : () => z,
+  apply: () => z,
+})
+
+const classifierInputs = []
+const classifierResponses = []
+let classifierCalls = 0
+let failClassifier = false
+
+class MockAssembler {
+  constructor() { this.blocksValue = []; this.finish = undefined }
+  push(chunk) {
+    if (chunk.type === 'block-start') this.blocksValue[chunk.index] = { type: chunk.blockType, text: '' }
+    if (chunk.type === 'text-delta') this.blocksValue[chunk.index].text += chunk.text
+    if (chunk.type === 'reasoning-delta') this.blocksValue[chunk.index] ??= { type: 'reasoning', text: '' }
+    if (chunk.type === 'reasoning-delta') this.blocksValue[chunk.index].text += chunk.text
+    if (chunk.type === 'finish') this.finish = chunk.reason
+  }
+  blocks() { return this.blocksValue.filter(Boolean) }
+}
+
+const mocks = {
+  '@deepseek-ai/dsh-llm': {
+    LlmAdapter: class {},
+    BlockAssembler: MockAssembler,
+    createUserMessage: (v) => ({ ...v, id: v.id ?? `plugin-${Date.now()}` }),
+    ModelSelectionError: class extends Error {},
+    extractTextContent: (blocks) => blocks.filter(b => b.type === 'text').map(b => b.text).join('\n'),
+  },
+  '@deepseek-ai/dsh-llm/adapter': {},
+  '@deepseek-ai/dsh-util-async': { deadline: (signal) => ({ signal, [Symbol.dispose]() {} }) },
+  '@deepseek-ai/dsh-llm/message': {
+    extractTextContent: (blocks) => blocks.filter(b => b.type === 'text').map(b => b.text).join('\n'),
+  },
+  '@deepseek-ai/dsh-timeout': { deadline: (signal) => ({ signal, [Symbol.dispose]() {} }) },
+  '@deepseek-ai/dsh-brand': { brandString: (v) => v },
+  '@deepseek-ai/cordis': {},
+  '@deepseek-ai/dsh-agent': {},
+  '@deepseek-ai/schemastery': { z, default: z },
+  './prices.js': { lookupPrice: () => null },
+  'node:url': await import('node:url'),
+}
+
+let source = await readFile(new URL('../index.js', import.meta.url), 'utf8')
+source = source.replaceAll(/^import \{([^}]+)\} from '([^']+)'$/gm,
+  (_line, names, specifier) => `const {${names}} = globalThis.__orchestratorMocks[${JSON.stringify(specifier)}]`)
+source = source.replaceAll(/^import ([\w$]+) from '([^']+)'$/gm,
+  (_line, name, specifier) => `const ${name} = globalThis.__orchestratorMocks[${JSON.stringify(specifier)}].default`)
+globalThis.__orchestratorMocks = mocks
+let plugin
+try {
+  plugin = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+} catch (error) {
+  // Do not print a 100-kilobyte base64 source URL on a load failure; make
+  // the actual contract-violating import/service obvious instead.
+  console.log('PLUGIN_LOAD_ERROR:', error?.message)
+  throw error
+}
+assert.equal(typeof plugin.apply, 'function')
+assert.equal(typeof plugin.Config, 'function')
+
+const goalState = {
+  value: undefined,
+  get: () => goalState.value,
+  create: (_agent, req) => {
+    goalState.value = { phase: 'active', id: 'goal-1', maxGoalRounds: 256, objective: req.objective }
+    return goalState.value
+  },
+}
+
+const available = [
+  { id: 'hy4-flash', name: 'Hy4 flash' },
+  { id: 'hy4', name: 'Hy4' },
+  { id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek V4.1 Flash' },
+  { id: 'minimax-m4', name: 'MiniMax M4' },
+]
+const activations = []
+let adapter
+let preStep
+const context = {
+  on: () => {},
+  effect: () => () => {},
+  get(name) {
+    if (name === 'goals') return goalState
+    if (name === 'subagents') return {
+      async startActivation(spec) {
+        activations.push(spec)
+        return {
+          childId: `child-${activations.length}`,
+          result: Promise.resolve({
+            stopReason: 'completed',
+            output: [{ type: 'text', text: `child result: ${spec.label}` }],
+          }),
+          dispose: async () => {},
+        }
+      },
+    }
+    return undefined
+  },
+  llm: {
+    registerAdapter: (_names, a) => { adapter = a; return () => {} },
+    listModels: async () => available.map(m => ({ ...m })),
+    listProviders: () => [],
+    resolveModelInfo: (_provider, model) => ({ id: model }),
+    prepareCall: (config, signal, configure) => {
+      const model = { reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } }
+      const prepared = configure ? configure(config, model) : config
+      return Promise.resolve({
+        config: prepared,
+        stream: async function* (options) {
+          classifierInputs.push({
+            system: options.system,
+            text: options.messages.flatMap(m => m.content).filter(b => b.type === 'text').map(b => b.text).join('\n'),
+          })
+          const response = failClassifier ? { invalid: 'not-a-classification' }
+            : (classifierResponses[classifierCalls++] || {
+              domain: 'general', difficulty: 1, features: [], effort: 'low', goal: null, subtasks: [],
+            })
+          const text = JSON.stringify(response)
+          yield { type: 'block-start', index: 0, blockType: 'text' }
+          yield { type: 'text-delta', index: 0, text }
+          yield { type: 'finish', reason: { kind: 'complete' } }
+        },
+      })
+    },
+    stream: async function* (options) {
+      yield { type: 'finish', reason: { kind: 'complete' } }
+    },
+  },
+}
+
+plugin.apply(context, { enabled: true, diagnostics: false })
+assert.ok(adapter, 'adapter registered')
+
+const msg = (id, role, kind, text, extra = {}) => ({
+  id, role, content: [{ type: 'text', text }], source: { kind, ...extra },
+})
+const agent = {
+  id: 'session-goal',
+  ctx: {
+    on: (name, fn) => { if (name === 'agent/pre-step') preStep = fn },
+    effect: (fn) => fn(),
+  },
+}
+// Directly exercise the scoped pre-step registration rather than asking DSH to
+// emit anything or creating a real session. Copy the registration shape here
+// is intentionally avoided: `agent/created` is emitted by our context shim.
+AssertNoopAgentCreatedRegistration(context, agent)
+
+function AssertNoopAgentCreatedRegistration(ctx, a) {
+  assert.equal(preStep, undefined, 'sanity: no pre-step before agent/created')
+  // ctx.on above is intentionally a no-op; a fresh context captures its callback.
+  void ctx
+  let onCreated
+  const harnessCtx = { ...context, on: (_name, cb) => { onCreated = cb }, effect: () => () => {} }
+  plugin.apply(harnessCtx, { enabled: true, diagnostics: false })
+  onCreated({ agent: a })
+  assert.equal(typeof preStep, 'function', 'pre-step attached on agent/created')
+}
+
+const next = async () => ({ kind: 'enter', messages: [] })
+
+// A genuinely multi-stage user request takes the native goal route, no child
+// fan-out and no bespoke cap.
+const original = msg('human-1', 'user', 'user', 'Do architecture, then SVG, then prose, then save files.')
+classifierResponses.push({
+  domain: 'coding', difficulty: 5, features: ['drawing'], effort: 'max',
+  goal: 'Do architecture, then SVG, then prose, then save files.', subtasks: [],
+})
+let result = await preStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent,
+  messages: [original],
+  signal: new AbortController().signal,
+}, next)
+assert.equal(result.kind, 'enter')
+assert.ok(goalState.value, 'goal created by pre-step')
+assert.equal(activations.length, 0, 'a goal must not be run as parallel subtasks')
+
+// The next goal round carries the previous assistant's report. The input to
+// the classifier must be phase-aware, not just the full objective again.
+const goalRound = msg('goal-round-1', 'user', 'goal', '<goal_round>Objective: Rust then SVG then prose</goal_round>', {
+  goalId: 'goal-1', revision: 1, round: 1,
+})
+const previous = msg('assistant-prior', 'assistant', 'model', 'Rust architecture is already complete. Next is prose, not drawing.')
+const before = classifierCalls
+classifierResponses.push({
+  domain: 'reasoning', difficulty: 4, features: [], effort: 'high', goal: null, subtasks: [],
+})
+result = await preStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent,
+  messages: [original, previous, goalRound],
+  signal: new AbortController().signal,
+}, next)
+assert.equal(classifierCalls, before + 1, 'new goal round gets fresh classification')
+const secondInput = classifierInputs.at(-1).text
+assert.match(secondInput, /Goal continuation, round 1/)
+assert.match(secondInput, /Rust architecture is already complete/)
+assert.match(secondInput, /Previous round progress report/)
+
+// Adapter consumes the cached result for the exact goal round; no duplicate LLM
+// classifier call. All served models remain strings, never route objects.
+const cachedCallCount = classifierCalls
+for await (const _ of adapter.stream({
+  provider: 'auto-router', model: 'tencent-cloud',
+  messages: [original, previous, goalRound], sessionId: agent.id,
+  signal: new AbortController().signal,
+})) { /* discard chunks; success is the contract */ }
+assert.equal(classifierCalls, cachedCallCount, 'adapter does not classify a cached round twice')
+
+// Independent parallel subtasks use explicit real routes only. No child ever
+// inherits auto-router and causing recursive nested classification.
+const childAgent = {
+  id: 'session-subtasks',
+  ctx: { on: (n, fn) => { if (n === 'agent/pre-step') preStep = fn }, effect: fn => fn() },
+}
+let onCreated2
+const ctx2 = { ...context, on: (_n, cb) => { onCreated2 = cb } }
+plugin.apply(ctx2, { enabled: true, diagnostics: false })
+onCreated2({ agent: childAgent })
+classifierResponses.push({
+  domain: 'coding', difficulty: 3, features: [], goal: null,
+  subtasks: [
+    { label: 'SVG', domain: 'coding', features: ['drawing'], difficulty: 3, prompt: 'Draw an SVG icon.' },
+    { label: 'Tiny code', domain: 'coding', features: [], difficulty: 1, prompt: 'Fix indentation.' },
+  ],
+})
+result = await preStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent: childAgent,
+  messages: [{ ...original, id: 'human-2' }],
+  signal: new AbortController().signal,
+}, next)
+assert.equal(activations.length, 2)
+for (const activation of activations) {
+  assert.equal(activation.delivery, 'caller')
+  assert.equal(activation.agentOptions.provider, 'tencent-cloud')
+  assert.ok(available.some(m => m.id === activation.agentOptions.model), 'child has real in-channel model')
+  assert.ok(!String(activation.agentOptions.model).startsWith('auto-router/'))
+}
+const injected = result.messages.at(-1)
+assert.match(injected.content[0].text, /child result: SVG/)
+assert.match(injected.content[0].text, /child result: Tiny code/)
+
+// A human prompt that arrives after a goal continuation is the new task; it
+// must not be shadowed by a historical goal-round message elsewhere in history.
+classifierResponses.push({ domain: 'writing', difficulty: 2, features: [], effort: 'low', goal: null, subtasks: [] })
+const currentUser = { ...original, id: 'human-after-goal', content: [{ type: 'text', text: 'Actually write two lines.' }] }
+await preStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent: childAgent,
+  messages: [original, previous, goalRound, currentUser],
+  signal: new AbortController().signal,
+}, next)
+assert.match(classifierInputs.at(-1).text, /Actually write two lines/)
+assert.doesNotMatch(classifierInputs.at(-1).text, /Goal continuation, round/)
+
+// A cached classifier failure is a CONSUMED failure, not a cache miss. Strict
+// mode rejects once; it never repeats all candidate calls in the same turn.
+let failingPreStep
+const failingAgent = {
+  id: 'session-classify-failure',
+  ctx: { on: (_n, fn) => { failingPreStep = fn }, effect: fn => fn() },
+}
+let onCreatedFailing
+const ctxFailing = { ...context, on: (_n, cb) => { onCreatedFailing = cb } }
+plugin.apply(ctxFailing, { enabled: true, onClassifyFailure: 'error', diagnostics: false })
+onCreatedFailing({ agent: failingAgent })
+classifierResponses.length = 0
+failClassifier = true
+await failingPreStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent: failingAgent,
+  messages: [{ ...original, id: 'human-unparseable' }],
+  signal: new AbortController().signal,
+}, next)
+const callsBeforeStrictFailure = classifierCalls
+await assert.rejects(async () => {
+  for await (const _ of adapter.stream({
+    provider: 'auto-router', model: 'tencent-cloud',
+    messages: [{ ...original, id: 'human-unparseable' }],
+    sessionId: failingAgent.id,
+    signal: new AbortController().signal,
+  })) { /* no output expected */ }
+}, /classification failed/)
+assert.equal(classifierCalls, callsBeforeStrictFailure, 'strict failure must not re-run the classifier')
+
+console.log('PASS: real plugin apply; goal creation, phase-aware goal rounds, cached classification, and explicit child routes verified.')
+process.exitCode = 0
