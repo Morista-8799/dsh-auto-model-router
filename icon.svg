@@ -1,10 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
-  <defs>
-    <linearGradient id="amr-a" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#3b82f6"/>
-      <stop offset="1" stop-color="#8b5cf6"/>
-    </linearGradient>
-  </defs>
-  <path d="M6 9h9l3 4h12v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2z" fill="none" stroke="url(#amr-a)" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M10 20h5l2-3 3 6 2-3h4" fill="none" stroke="url(#amr-a)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="none" stroke-width="2.6" stroke-linecap="round">
+    <path d="M9.3 18H12" stroke="#5B6EF5"/>
+    <path d="M14.2 18C19.6 18 19 10.2 23.4 10.2" stroke="#C2620A"/>
+    <path d="M14.2 18H23.4" stroke="#0C8A7F"/>
+    <path d="M14.2 18C19.6 18 19 25.8 23.4 25.8" stroke="#5B6EF5"/>
+  </g>
+  <path d="M14.2 15.1 17.1 18 14.2 20.9 11.3 18Z" fill="#5B6EF5" stroke="#5B6EF5" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M23 7.6 28 10.2 23 12.8Z" fill="#C2620A"/>
+  <path d="M23 15.4 28 18 23 20.6Z" fill="#0C8A7F"/>
+  <path d="M23 23.2 28 25.8 23 28.4Z" fill="#5B6EF5"/>
 </svg>
