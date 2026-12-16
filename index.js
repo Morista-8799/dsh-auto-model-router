@@ -265,6 +265,7 @@ function classifierSystemPrompt() {
     `features (0+ of ${FEATURES.join(', ')}): image=understand an attached image; drawing=CREATE A NEW SVG/UI/chart/icon by writing code NOW (NOT drawing: saving/writing/moving an already-specified SVG, quoting constraints, or referring to a previous drawing); long-context=large docs; realtime=fast interactive; cheap=bulk/offline.`,
     `subtasks: if the request contains MULTIPLE independent deliverables that would benefit from different models, list each as {"label":"short","domain":"${DOMAINS.join('|')}","features":[],"difficulty":1-5,"prompt":"SELF-CONTAINED instruction for a child agent that has NO access to this conversation"}. Otherwise []. A single task => [].`,
     'goal: if the request is a LONG-RUNNING / MULTI-STAGE objective, or contains several tasks that must be done in DIFFERENT ROUNDS with DIFFERENT capabilities (including sequential dependencies where a later part needs an earlier result), output a single objective string describing the WHOLE objective with its stages. Otherwise null. A goal takes precedence over subtasks: set "subtasks":[] when goal is set.',
+    'In a "[Goal continuation, round N]" message, classify ONLY the CURRENT PHASE implied by the previous-round progress report (what was already completed and what should happen NEXT), not by keywords anywhere else in the objective. Other keywords (画一张 SVG / Rust 架构 / 写发布说明 ...) appearing in the full objective are context only and MUST NOT drive the current round domain or features.',
     'Judge ONLY the supplied task text. Do not answer it.',
   ].join('\n')
 }
@@ -297,6 +298,20 @@ function buildInput(messages) {
   const goalRound = [...list].reverse().find(m =>
     m?.role === 'user' && m?.source?.kind === 'goal' && Number(m?.source?.round) > 0,
   )
+  // When in a goal continuation round, judge by the CURRENT PHASE, not the
+  // whole objective. Otherwise every round sees "画一张 SVG" inside the goal
+  // text and keeps routing to the drawing model forever.
+  if (goalRound) {
+    const lastAssistant = [...list].reverse().find(m => m?.role === 'assistant')
+    const progress = textOf(lastAssistant).slice(0, 2500)
+    const roundNo = Number(goalRound.source.round) || '?'
+    let head = `[Goal continuation, round ${roundNo}] `
+      + (progress
+        ? `Previous round progress report (what was just completed):\n${progress}\n\n`
+        : 'No previous progress yet (this is the first working round).\n\n')
+    head += 'Full objective (for reference):\n' + textOf(goalRound).slice(0, 3000)
+    return head.slice(0, 6000)
+  }
   const last = goalRound || genuine[genuine.length - 1]
     || [...list].reverse().find(m => m?.role === 'user') || list[list.length - 1]
   let current = textOf(last).slice(0, 6000)
