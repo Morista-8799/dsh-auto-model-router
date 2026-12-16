@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Auto model router",
+    "description": "Classifies every user turn with a small model and routes the session to the most cost-effective provider/model before prompt assembly. Cost-aware switching protects prompt cache, auto-selects reasoning effort, and never alters the assistant's identity."
+  }
+}
