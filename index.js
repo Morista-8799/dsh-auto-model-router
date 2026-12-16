@@ -549,7 +549,13 @@ export function apply(ctx, rawConfig) {
             model: candidate.model,
             maxTokens: config.classifier.maxOutputTokens,
             temperature: config.classifier.temperature,
-          }, d.signal)
+          }, d.signal, (controls, model) => {
+            // Pick the LOWEST declared effort so a thinking model spends few
+            // tokens on reasoning and still emits the JSON within the cap.
+            const efforts = (model?.reasoning?.efforts || []).map(e => String(e.id))
+            const low = ['none', 'off', 'minimal', 'low', 'light'].find(name => efforts.includes(name))
+            return low ? { ...controls, reasoningEffort: low } : controls
+          })
           const msg = createUserMessage({
             content: [{ type: 'text', text: buildInput(messages) }],
             source: { kind: SOURCE_KIND },
@@ -573,6 +579,8 @@ export function apply(ctx, rawConfig) {
             session: targetProvider,
             provider: candidate.provider,
             model: candidate.model,
+            effortApplied: call.config.reasoningEffort ?? null,
+            maxTokens: call.config.maxTokens ?? null,
             output: String(text || '').slice(0, 400),
           })
         } catch (error) {
