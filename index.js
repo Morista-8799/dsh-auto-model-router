@@ -561,6 +561,8 @@ export function apply(ctx, rawConfig) {
             source: { kind: SOURCE_KIND },
           })
           const assembler = new BlockAssembler()
+          let chunkCount = 0
+          const chunkKinds = []
           for await (const chunk of call.stream({
             ...call.config,
             messages: [msg],
@@ -568,6 +570,8 @@ export function apply(ctx, rawConfig) {
             signal: d.signal,
           })) {
             d.signal.throwIfAborted()
+            chunkCount++
+            if (chunkKinds.length < 8) chunkKinds.push(chunk.type)
             assembler.push(chunk)
           }
           d.signal.throwIfAborted()
@@ -581,6 +585,10 @@ export function apply(ctx, rawConfig) {
             model: candidate.model,
             effortApplied: call.config.reasoningEffort ?? null,
             maxTokens: call.config.maxTokens ?? null,
+            chunkCount,
+            chunkKinds,
+            finish: assembler.finish ? JSON.stringify(assembler.finish).slice(0, 200) : null,
+            blocks: JSON.stringify(assembler.blocks()).slice(0, 300),
             output: String(text || '').slice(0, 400),
           })
         } catch (error) {
