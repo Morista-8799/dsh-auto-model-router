@@ -204,11 +204,14 @@ function resolveModelInChannel(config, provider, spec, availableIds) {
       const p = pattern.toLowerCase()
       // A generic 'flash' pattern must not match 'flashx'/highspeed variants.
       const usePool = (!allowPremium && p === 'flash') ? effectivePool.filter(id => !PREMIUM_SPEED.test(id)) : effectivePool
-      // version-aware: among all ids matching this pattern, take the newest version
+      // version-aware: among all ids matching this pattern, take the newest
+      // version. An EXACT id match wins first, so pattern 'hy4' picks 'hy4'
+      // rather than 'hy4-flash' when the channel offers both.
       const matches = usePool.filter(id => id.toLowerCase().includes(p))
       if (matches.length) {
-        let best = matches[0]
-        for (const id of matches) if (versionOf(id) > versionOf(best)) best = id
+        const exact = matches.find(id => id.toLowerCase() === p)
+        let best = exact || matches[0]
+        if (!exact) for (const id of matches) if (versionOf(id) > versionOf(best)) best = id
         return best
       }
     }
@@ -386,6 +389,22 @@ function resolvePrice(config, provider, modelId, livePrices) {
  */
 function decideWithCost(config, classification, current, target, provider, livePrices, state) {
   // `target` is a model id string; every branch returns a model id string.
+  // Capability features (drawing/image/realtime/long-context) are HARD
+  // requirements: the capability tag's model wins over cost/sticky logic.
+  // Otherwise a short "retry" of a drawing task gets pinned to the cheap
+  // model just because its difficulty was judged low.
+  const features = classification?.features || []
+  if (features.some(f => ['drawing', 'image', 'realtime', 'long-context'].includes(f))) {
+    appendRouteLog(config, {
+      event: 'capability-override',
+      turn: state?.turn ?? null,
+      channel: provider,
+      features,
+      selected: target,
+      previous: current?.model ?? null,
+    })
+    return target
+  }
   if (!config.costAware) return target
   if (!current || current.model === target) return target
   if (state.lastSwitchTurn !== undefined && state.turn - state.lastSwitchTurn < config.switching.stickyTurns) {
