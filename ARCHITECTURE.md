@@ -45,18 +45,20 @@
 15. **方案 2 编排层已实现**（见 §8）。动机原话："有人许愿式编程"——一条消息含多种子任务，应自动拆给不同模型。**用户已批准改架构**（2026-12-16）。
 16. **不重复造轮子（用户明确要求）**：子 agent 的**数量上限**交给官方 `maxActiveSubagents`。**模型策略上，插件接管"由 agent 决定"这一档**（用户原话）——按能力标签在所选 Auto 通道内自由挑选（用户的通道选择即界定了插件的自由度）。若用户额外开启官方 `subagentModelSelection` 并配置 `allowedModels` 白名单，插件会被白名单进一步收紧；否则插件完全自主选择。
 17. **goal 方案（用户提出）**：许愿式编程、多阶段/多轮需不同能力的任务 → 分类器输出 `goal`（objective），插件 `ctx.goals.create()`，交给 DSH 原生 `dsh-goal-round-driver` 分轮驱动。每轮 `<goal_round>` 消息成为分类器输入，故每轮可换模型；缓存共享、顺序依赖天然成立。**goal 优先于 subtasks**。
-16. 用户环境规则：工作区文件洁癖、临时文件放 `.tmp` 并清理、文件只退休不删、及时 git commit、改动删信息要另处记下、本机有 RapidOCR 省 token。
+18. 用户环境规则：工作区文件洁癖、临时文件放 `.tmp` 并清理、文件只退休不删、及时 git commit、改动删信息要另处记下、本机有 RapidOCR 省 token。
 
 ## 3. 运行机制（当前实现，逐步核对用）
 
 `apply()` → `resolveConfig()` → 注册 `AutoRouterAdapter`（`ctx.llm.registerAdapter([SELF_PROVIDER], ...)`）+ `ctx.effect` 卸载。
+
+`agent/created` → 每 Agent 注册 `agent/pre-step` waterfall。该层先做一次分类并缓存 `state.pending`；goal 创建/子任务编排也在此层。pre-step 只接收 claimed 批次，因此**判断和缓存 key 使用 `agent.session.deriveMessages() + payload.messages` 的合并视图**（不改写传入数组），否则看不到上轮 assistant/goal 进展。
 
 `stream(options)` 每次模型请求（agent loop 每个 step）都会跑一遍：
 1. `options.model` = 目标通道 id；`options.purpose` 存在 → **aux 快路径**（便宜模型直接转发，记 `aux`）。
 2. `enter` 日志。
 3. `getLivePrices()` 软依赖。
 4. `ctx.llm.listModels(targetProvider)` → `availableIds`；减黑名单 → `candidatePool`。
-5. `classify()`：候选 = 通道内 `@flash` → 通道内 `balanced` → 配置候选；每个候选 `prepareCall` 的 configure 选最低 effort，调用 `call.stream()`，检查 `finish.kind==='error'` → 换候选；输出 `parseOutput()` 严格解析。
+5. 消费 pre-step 缓存（**cache object 是否存在**与一个 classification 是否存在是两件事；cached-undefined 不得再分类）；未命中才 `classify()`。候选 = 通道内 `@flash` → `@balanced` → 配置候选；失败严格报错。
 6. `currentText = buildInput(options.messages)`；`isFollowUp` 判定。
 7. `pickTag()` → 显式 routes 优先，否则特性标签 → domain 标签。
 8. `resolveModelInChannel()` → 候选模型 id 字符串。
@@ -65,8 +67,8 @@
 11. effort 校验（`resolveModelInfo` → 声明档位）。
 12. `identityLine` 追加到 `options.system`（不改 persona）。
 13. `attempts` 候选列表（primary + 同标签其他 + 池里其他，最多 `maxRetries+1`）。
-14. 逐个尝试 `ctx.llm.stream(realOptions)`；`isUnavailable` 失败 → 拉黑 + `retry` 日志 + 换下一个；其他错误 → `serve-error` 日志 + 抛出。
-15. 成功 → `served` 日志 + 记 `state.current`。
+14. 逐项 `ctx.llm.stream(realOptions)`；**错误/中止通常以终态 chunk 而非 throw 返回**，先识别 `finish.kind`；未产出的 `isUnavailable` 才拉黑重试，终态 error/aborted 不记 served。
+15. 成功 → `served` 日志 + 记 `state.current`；`reasoningEffort` 使用真实模型所知档位或 defaultEffort，没有就是 null。
 
 ## 4. Config 字段清单（cordis.patch.yml）
 
@@ -101,6 +103,10 @@
 | 12 | `z.record` / `z.optional` 报错 | schemastery 3.20 用 `z.dict` / 字段默认可选 | 改用 `z.dict`，缺省字段省略 |
 | 13 | `INVALID_MODEL_INFO` / compaction 无 contextWindow | 虚拟 adapter `resolveModel` 返回真实 provider 元数据 | 返回自己的身份 + 借用 `contextWindow` |
 | 14 | 日志乱码（`"闇€瑕佸皢..."`） | 分类器 reason 中文被错误编码 | **未修**（仅影响日志可读性） |
+| 17 | 严格失败仍重复调用分类器 | cached-undefined 被当作 cache miss | 用 cacheHit 显式区分缓存缺失与缓存失败 |
+| 18 | goal 进行中发新人类消息仍被旧 goal 覆盖 / pre-step key 为空 | 反向查找忽略消息顺序；pre-step 只含 claimed 批次 | goal/human 按顺序选最新；从 session.deriveMessages() 补全已提交历史 |
+| 19 | 失败也记 served / MODEL_NOT_FOUND 不重试 | provider 失败是终态 chunk，不是 throw | 识别终态 failure，未产出才允许拉黑换模型；错误/中止直接原样透传 |
+| 20 | 超时丢掉已经完成子任务 / 排除列表没生效 / balanced 标签少 `@` | 只读最终 allSettled；resolveModelInChannel 没看 exclude；spec 格式错误 | 增量保留 observed result；exclude 精准过滤；`@balanced`；空 catalog/空目标字符串显式失败 |
 
 ## 7. DSH API 硬约束清单（查证过的，勿假设）
 
@@ -141,8 +147,7 @@
 - 注意：编排会真的起子 agent 跑任务，测试时让子任务尽量轻。
 - `agent/pre-step` 里 `await adapter.classify()` 是 LLM 调用，会阻塞 waterfall（可接受，waterfall 本就 await）；编排时可能等数分钟，靠 `timeoutMs` 兜底。
 
-- 跑混合任务测试 prompt（省钱版：只出分派计划、不执行），确认当前"单一分类"现状，日志应是一条 `decision` + 一个 `tag` + 一个 `selected`。
-- 确认 `agent/pre-step`/`agent/inbox/inserted` 在**虚拟 adapter 场景下**能否安全驱动子 agent（只读查证，不改 profile）。
+- 前置验证已完成：虚拟 adapter 场景下 `agent/pre-step` waterfall 可编排子 agent；其实际 payload 只含 claimed 批次，必须用 session 派生历史补上下文；loop-built `GenerateOptions` 只读禁改。
 
 ## 9. 验证方法
 

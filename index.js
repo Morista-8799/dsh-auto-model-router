@@ -91,7 +91,9 @@ export const Config = z.object({
   }),
   // Per-target-provider route rules: which real model to use for each domain/difficulty.
   fallbackModel: z.string().default('hy4-flash'),
-  onClassifyFailure: z.string().default('fallback'), // fallback | error
+  // Legacy key retained for config compatibility. Classification failure is
+  // always strict: silently serving another model would hide a router error.
+  onClassifyFailure: z.string().default('error'),
   routes: z.array(z.object({
     when: z.object({
       domain: z.string(),
@@ -161,7 +163,7 @@ function resolveConfig(raw) {
       temperature: typeof c.classifier?.temperature === 'number' ? c.classifier.temperature : 0,
     },
     fallbackModel: c.fallbackModel || 'hy4-flash',
-    onClassifyFailure: c.onClassifyFailure === 'error' ? 'error' : 'fallback',
+    onClassifyFailure: 'error',
     routes: Array.isArray(c.routes) ? c.routes.filter(r => r?.when && typeof r.use === 'string') : [],
     excludeModels: Array.isArray(c.excludeModels) ? c.excludeModels : [],
     costAware: c.costAware !== false,
@@ -208,7 +210,7 @@ function versionOf(id) {
 const PREMIUM_SPEED = /flashx|highspeed|ultra[-_]?speed|turbo/i
 
 function resolveModelInChannel(config, provider, spec, availableIds) {
-  const ids = availableIds.map(id => String(id))
+  const ids = availableIds.map(id => String(id)).filter(id => !config.excludeModels.includes(id))
   if (!ids.length) return null
   const pickTag = (tag) => {
     const patterns = config.tags[tag] || []
@@ -298,11 +300,18 @@ function buildInput(messages) {
   const goalRound = [...list].reverse().find(m =>
     m?.role === 'user' && m?.source?.kind === 'goal' && Number(m?.source?.round) > 0,
   )
+  const lastGenuine = genuine[genuine.length - 1]
+  const goalIsCurrent = goalRound
+    && list.lastIndexOf(goalRound) > (lastGenuine ? list.lastIndexOf(lastGenuine) : -1)
   // When in a goal continuation round, judge by the CURRENT PHASE, not the
   // whole objective. Otherwise every round sees "画一张 SVG" inside the goal
   // text and keeps routing to the drawing model forever.
-  if (goalRound) {
-    const lastAssistant = [...list].reverse().find(m => m?.role === 'assistant')
+  if (goalIsCurrent) {
+    // The derived request also contains assistants produced by tool steps in
+    // THIS goal round. Only assistants before the goal prompt are prior-round
+    // reports; otherwise a later tool step classifies its own partial answer.
+    const goalIndex = list.lastIndexOf(goalRound)
+    const lastAssistant = list.slice(0, goalIndex).reverse().find(m => m?.role === 'assistant')
     const progress = textOf(lastAssistant).slice(0, 2500)
     const roundNo = Number(goalRound.source.round) || '?'
     let head = `[Goal continuation, round ${roundNo}] `
@@ -312,8 +321,9 @@ function buildInput(messages) {
     head += 'Full objective (for reference):\n' + textOf(goalRound).slice(0, 3000)
     return head.slice(0, 6000)
   }
-  const last = goalRound || genuine[genuine.length - 1]
-    || [...list].reverse().find(m => m?.role === 'user') || list[list.length - 1]
+  // Never classify runtime forms, injected notices, or another message merely
+  // because no genuine human task exists. Goal rounds are handled above.
+  const last = lastGenuine
   let current = textOf(last).slice(0, 6000)
   // For SHORT context-dependent turns ("retry", "继续", "改一下") also pass a
   // brief summary of recent GENUINE user turns so the classifier can tell what
@@ -417,30 +427,22 @@ function pickTag(config, classification) {
  * inheritance kicks in.
  */
 function chooseChildRoute(allowedRoutes, config, targetProvider, tag, availableIds) {
-  const tagName = String(tag).replace(/^@/, '')
-  const patterns = config.tags[tagName] || []
-
-  // Official allowlist: stay strictly inside it.
+  let ids = [...(availableIds || [])]
   if (Array.isArray(allowedRoutes)) {
-    const ids = allowedRoutes
+    // When an allowlist is enabled it narrows, never widens, the channel pool.
+    const allowed = new Set(allowedRoutes
       .filter(r => r && r.provider === targetProvider && typeof r.model === 'string')
-      .map(r => r.model)
-    for (const pattern of patterns) {
-      const p = String(pattern).toLowerCase()
-      const hit = ids.find(id => id.toLowerCase().includes(p))
-      if (hit) return { provider: targetProvider, model: hit }
-    }
-    return undefined
+      .map(r => r.model))
+    ids = ids.filter(id => allowed.has(id))
+    if (!ids.length) return undefined
   }
-
-  // No official allowlist: plugin freely picks within the SELECTED channel.
-  const candidates = availableIds || []
-  for (const pattern of patterns) {
-    const p = String(pattern).toLowerCase()
-    const hit = candidates.find(id => id.toLowerCase().includes(p))
-    if (hit) return { provider: targetProvider, model: hit }
-  }
-  return undefined
+  // Always return an explicit REAL route when there is any in-channel
+  // candidate. Otherwise the child silently inherits `auto-router/<channel>`
+  // and the parent classifier/dispatcher runs again, wasting a cascade of
+  // nested turns instead of simply doing this subtask.
+  const model = resolveModelInChannel(config, targetProvider, tag, ids)
+    || resolveModelInChannel(config, targetProvider, config.fallbackModel, ids)
+  return model ? { provider: targetProvider, model } : undefined
 }
 
 /**
@@ -616,11 +618,13 @@ export function apply(ctx, rawConfig) {
     const goalRound = [...list].reverse().find(x =>
       x?.role === 'user' && x?.source?.kind === 'goal' && Number(x?.source?.round) > 0,
     )
-    if (goalRound) return `goal:${goalRound.source.goalId}:${goalRound.source.round}`
-    const m = [...list].reverse().find(x =>
+    const latestGenuine = [...list].reverse().find(x =>
       x?.role === 'user' && x?.source?.kind === 'user' && !x?.source?.form,
     )
-    return m?.id ?? null
+    if (goalRound && (!latestGenuine || list.lastIndexOf(goalRound) > list.lastIndexOf(latestGenuine))) {
+      return `goal:${goalRound.source.goalId}:${goalRound.source.round}`
+    }
+    return latestGenuine?.id ?? null
   }
 
   /**
@@ -640,11 +644,28 @@ export function apply(ctx, rawConfig) {
     // No self-made cap: `maxActiveSubagents` owns the parallelism limit.
     const modelSelection = ctx.get('subagentModelSelection')
     let allowedRoutes
-    try { allowedRoutes = modelSelection?.allowedRoutes() } catch { allowedRoutes = undefined }
+    try {
+      allowedRoutes = modelSelection?.allowedRoutes()
+    } catch (error) {
+      // An enabled but malformed official allowlist must not fail open into
+      // unrestricted child routes. Skip fan-out and let the parent serve.
+      appendRouteLog(config, {
+        event: 'allowlist-error', session: sessionId, channel: targetProvider,
+        message: String(error?.message || error).slice(0, 200),
+      })
+      return null
+    }
     const activations = []
     for (const t of subtasks) {
       const tag = pickTag(config, { domain: t.domain, features: t.features, difficulty: t.difficulty, clarity: 'high' })
       const agentOptions = chooseChildRoute(allowedRoutes, config, targetProvider, tag, candidatePool)
+      if (!agentOptions) {
+        appendRouteLog(config, {
+          event: 'dispatch-skip', session: sessionId, channel: targetProvider,
+          label: t.label, tag, reason: 'no explicit real child route in channel/allowlist',
+        })
+        continue
+      }
       try {
         const act = await subagents.startActivation({
           provider: config.orchestration.provider,
@@ -674,10 +695,25 @@ export function apply(ctx, rawConfig) {
 
     let timer
     const timeout = new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), config.orchestration.timeoutMs) })
+    // Keep each settlement as it arrives. If another child times out, results
+    // from children that already succeeded must survive cleanup and aggregation.
+    const observedResults = new Array(activations.length)
+    const completions = activations.map((a, i) => Promise.resolve(a.act.result).then(
+      value => {
+        const result = { status: 'fulfilled', value }
+        observedResults[i] = result
+        return result
+      },
+      reason => {
+        const result = { status: 'rejected', reason }
+        observedResults[i] = result
+        return result
+      },
+    ))
     let settled
     try {
       settled = await Promise.race([
-        Promise.allSettled(activations.map(a => a.act.result)),
+        Promise.all(completions),
         timeout,
       ])
     } finally {
@@ -690,7 +726,7 @@ export function apply(ctx, rawConfig) {
       try { await act.dispose() } catch { /* cleanup must not fail the turn */ }
     }
     const parts = activations.map((a, i) => {
-      const r = settled === 'timeout' ? null : settled[i]
+      const r = settled === 'timeout' ? observedResults[i] : settled[i]
       if (!r || r.status === 'rejected') return `### ${a.t.label || a.t.domain} [${a.model}]\n(子任务未完成或失败)`
       const result = r.value
       const text = extractTextContent(result?.output || [], { separator: '\n' })
@@ -772,7 +808,7 @@ export function apply(ctx, rawConfig) {
         if (localFlash) candidates.push({ provider: targetProvider, model: localFlash })
         // second choice inside channel: a balanced model (flash output may be
         // too short/thinking-heavy to produce parseable JSON)
-        const localBalanced = resolveModelInChannel(config, targetProvider, 'balanced', targetAvailable)
+        const localBalanced = resolveModelInChannel(config, targetProvider, '@balanced', targetAvailable)
         if (localBalanced && !candidates.some(c => c.model === localBalanced)) {
           candidates.push({ provider: targetProvider, model: localBalanced })
         }
@@ -871,7 +907,7 @@ export function apply(ctx, rawConfig) {
 
     async *stream(options) {
       const targetProvider = options.model // "model" is actually the target provider id
-      if (!targetProvider || targetProvider === SELF_PROVIDER) {
+      if (typeof targetProvider !== 'string' || !targetProvider || targetProvider === SELF_PROVIDER) {
         throw new Error('dsh-auto-model-router: no target provider selected')
       }
 
@@ -886,11 +922,23 @@ export function apply(ctx, rawConfig) {
         const auxLabel = { event: 'aux', session: options.sessionId ? String(options.sessionId) : 'aux', channel: targetProvider, purpose: options.purpose, model: cheap }
         const auxOptions = { ...options, provider: targetProvider, model: cheap }
         try {
+          let auxFailure
           for await (const chunk of ctx.llm.stream(auxOptions)) {
-            if (options.signal?.aborted) break
+            if (chunk?.type === 'finish'
+                && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
+              auxFailure = chunk.reason.failure
+            }
             yield chunk
           }
-          appendRouteLog(config, { ...auxLabel, result: 'ok' })
+          appendRouteLog(config, {
+            ...auxLabel,
+            result: auxFailure ? 'error' : 'ok',
+            ...auxFailure ? {
+              code: auxFailure.code ?? null,
+              status: auxFailure.status ?? null,
+              message: String(auxFailure.message || 'auxiliary call failed').slice(0, 240),
+            } : {},
+          })
           return
         } catch (error) {
           const failure = error?.failure || error
@@ -941,17 +989,19 @@ export function apply(ctx, rawConfig) {
       // Exclude models already found unavailable this session (delisted/stale
       // entries a provider still lists). Ephemeral: a restart re-probes them.
       const blocked = unavailable.get(targetProvider) || new Set()
-      const candidatePool = availableIds.filter(id => !blocked.has(id))
+      const candidatePool = availableIds.filter(id => !blocked.has(id) && !config.excludeModels.includes(id))
 
       let classification
       const cached = state.pending
       const turnKey = currentTurnKey(options.messages)
+      let cacheHit = false
       if (cached && cached.targetProvider === targetProvider && cached.key !== null && cached.key === turnKey) {
+        cacheHit = true
         classification = cached.classification
         state.pending = undefined
         appendRouteLog(config, { event: 'classify-cached', session: sessionId, channel: targetProvider })
       }
-      if (classification === undefined) {
+      if (!cacheHit) {
         // No pre-step cache (aux-style or cache miss): classify here as fallback.
         try {
           classification = await this.classify(options.messages, options.signal, targetProvider, candidatePool)
@@ -1002,10 +1052,11 @@ export function apply(ctx, rawConfig) {
           primaryModel = decideWithCost(config, classification, state.current, ruleModel, targetProvider, livePrices, state)
         }
       } else {
-        if (config.onClassifyFailure === 'error') {
-          throw new Error('dsh-auto-model-router: classification failed')
-        }
-        primaryModel = resolveModelInChannel(config, targetProvider, config.fallbackModel, availableIds)
+        throw new Error('dsh-auto-model-router: classification failed')
+      }
+
+      if (typeof primaryModel !== 'string' || !primaryModel) {
+        throw new Error(`dsh-auto-model-router: no available model on ${targetProvider}`)
       }
 
       // Build retry candidates: chosen model first, then the tag's other
@@ -1029,7 +1080,6 @@ export function apply(ctx, rawConfig) {
       }
       const maxRetries = config.retryOnUnavailable ? config.maxModelRetries : 0
       const attempts = ordered.slice(0, maxRetries + 1)
-      if (!attempts.length) attempts.push(primaryModel)
 
       // Diagnostic decision record (one per turn, fixed-size rolling file).
       appendRouteLog(config, {
@@ -1052,24 +1102,54 @@ export function apply(ctx, rawConfig) {
 
       let lastUnavailable
       let modelId
+      const recordServeFailure = (failure, attemptedModel, produced, allowRetry = true) => {
+        const retry = allowRetry && !produced && isUnavailable(failure)
+        appendRouteLog(config, {
+          event: 'serve-error',
+          session: sessionId,
+          channel: targetProvider,
+          model: attemptedModel,
+          code: failure?.code ?? null,
+          status: failure?.status ?? null,
+          message: String(failure?.message || failure || 'model call failed').slice(0, 240),
+          willRetry: retry,
+        })
+        if (!retry) return false
+        // Stale/delisted model: blacklist it for this provider and retry.
+        if (!unavailable.has(targetProvider)) unavailable.set(targetProvider, new Set())
+        unavailable.get(targetProvider).add(attemptedModel)
+        lastUnavailable = failure
+        appendRouteLog(config, {
+          event: 'retry',
+          session: sessionId,
+          channel: targetProvider,
+          failed: attemptedModel,
+          code: failure?.code ?? null,
+          status: failure?.status ?? null,
+          message: String(failure?.message || '').slice(0, 200),
+        })
+        return true
+      }
       for (const attemptModel of attempts) {
         modelId = attemptModel
 
         // Honor only efforts the target model declares; fall back to its
         // highest declared effort when the requested one is unsupported.
         let reasoningEffort
-        if (effort) {
-          try {
-            const info = await ctx.llm.resolveModelInfo(targetProvider, modelId, options.signal)
-            const efforts = (info?.reasoning?.efforts || []).map(e => String(e.id))
+        let defaultReasoningEffort
+        try {
+          const info = await ctx.llm.resolveModelInfo(targetProvider, modelId, options.signal)
+          defaultReasoningEffort = info?.reasoning?.defaultEffort
+          const efforts = (info?.reasoning?.efforts || []).map(e => String(e.id))
+          if (effort) {
             if (efforts.includes(effort)) reasoningEffort = effort
             else {
               const rank = { low: 0, medium: 1, high: 2, max: 3 }
               const sorted = [...efforts].sort((a, b) => (rank[b] ?? 1) - (rank[a] ?? 1))
               if (sorted.length) reasoningEffort = sorted[0]
             }
-          } catch { /* omit effort if capability cannot be resolved */ }
-        }
+          }
+        } catch { /* omit effort if capability cannot be resolved */ }
 
         // Identity fact: names the model ACTUALLY serving this request. Mirrors
         // dsh-agent-names (append runtime text, never rewrite persona); DSH's
@@ -1083,16 +1163,32 @@ export function apply(ctx, rawConfig) {
           provider: targetProvider,
           model: modelId,
           system: realSystem,
-          ...reasoningEffort ? { reasoningEffort } : {},
+          // Do not leak an effort default resolved against the VIRTUAL model's
+          // borrowed metadata. The real route applies its own default instead.
+          reasoningEffort,
         }
 
         let produced = false
+        let retryAttempt = false
         try {
           for await (const chunk of ctx.llm.stream(realOptions)) {
-            if (options.signal?.aborted) break
+            // Provider dispatch and iteration failures normally arrive as a
+            // terminal chunk, NOT a throw. Do not log them as served; an
+            // unavailable first model can be retried only before output leaks.
+            if (chunk?.type === 'finish'
+                && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
+              const failure = chunk.reason.failure
+              if (recordServeFailure(failure, modelId, produced, chunk.reason.kind === 'error')) {
+                retryAttempt = true
+                break
+              }
+              yield chunk
+              return
+            }
             produced = true
             yield chunk
           }
+          if (retryAttempt) continue
           // success: remember the model that actually worked
           if (!state.current || state.current.model !== modelId || state.current.provider !== targetProvider) {
             state.lastSwitchTurn = state.turn
@@ -1103,38 +1199,15 @@ export function apply(ctx, rawConfig) {
             session: sessionId,
             channel: targetProvider,
             model: modelId,
-            reasoningEffort: reasoningEffort ?? null,
+            // The service can materialize a real model default after dispatch.
+            // Report that known default too; null now means genuinely unknown.
+            reasoningEffort: reasoningEffort ?? defaultReasoningEffort ?? null,
             retried: attempts.indexOf(modelId) > 0,
           })
           return
         } catch (error) {
           const failure = error?.failure || error
-          appendRouteLog(config, {
-            event: 'serve-error',
-            session: sessionId,
-            channel: targetProvider,
-            model: modelId,
-            code: failure?.code ?? null,
-            status: failure?.status ?? null,
-            message: String(failure?.message || error?.message || error).slice(0, 240),
-            willRetry: !produced && isUnavailable(failure),
-          })
-          if (!produced && isUnavailable(failure)) {
-            // stale/delisted model: blacklist it for this provider and retry
-            if (!unavailable.has(targetProvider)) unavailable.set(targetProvider, new Set())
-            unavailable.get(targetProvider).add(modelId)
-            lastUnavailable = failure
-            appendRouteLog(config, {
-              event: 'retry',
-              session: sessionId,
-              channel: targetProvider,
-              failed: modelId,
-              code: failure?.code ?? null,
-              status: failure?.status ?? null,
-              message: String(failure?.message || '').slice(0, 200),
-            })
-            continue
-          }
+          if (recordServeFailure(failure, modelId, produced)) continue
           throw error // auth/rate-limit/server/mid-stream errors are not our concern
         }
       }
@@ -1160,29 +1233,35 @@ export function apply(ctx, rawConfig) {
         if (!targetProvider || targetProvider === SELF_PROVIDER) return next()
 
         const sessionId = String(payload.agent.id)
+        // pre-step receives only the CLAIMED, not-yet-committed user batch.
+        // Add committed history for previous-turn/goal context without mutating
+        // either array; stream() later sees the same messages after admission.
+        const history = payload.agent.session?.deriveMessages?.() ?? []
+        const classificationMessages = [...history, ...payload.messages]
         let state = sessionState.get(sessionId)
         if (!state) {
           state = { turn: 0, lastSwitchTurn: undefined, current: null, pending: undefined }
           sessionState.set(sessionId, state)
         }
-        const key = currentTurnKey(payload.messages)
+        state.pending = undefined
+        const key = currentTurnKey(classificationMessages)
         let availableIds = []
         try {
           const offered = await ctx.llm.listModels(targetProvider)
           availableIds = (offered || []).map(m => m.id)
         } catch { /* fall through */ }
         const blocked = unavailable.get(targetProvider) || new Set()
-        const candidatePool = availableIds.filter(id => !blocked.has(id))
+        const candidatePool = availableIds.filter(id => !blocked.has(id) && !config.excludeModels.includes(id))
 
         let classification
         try {
-          classification = await adapter.classify(payload.messages, payload.signal, targetProvider, candidatePool)
+          classification = await adapter.classify(classificationMessages, payload.signal, targetProvider, candidatePool)
         } catch (error) {
           appendRouteLog(config, {
             event: 'classify-throw', session: sessionId, channel: targetProvider,
             phase: 'pre-step', error: String(error?.stack || error?.message || error).slice(0, 500),
           })
-          return next() // stream will classify again as a fallback
+          throw error
         }
         state.pending = { key, classification, targetProvider }
 
@@ -1193,7 +1272,7 @@ export function apply(ctx, rawConfig) {
         const goalService = config.orchestration.useGoal ? ctx.get('goals') : undefined
         const existingGoal = goalService?.get(payload.agent)
         if (config.orchestration.enabled && classification?.goal && goalService
-            && (!existingGoal || existingGoal.phase !== 'active')) {
+            && (!existingGoal || existingGoal.phase === 'complete')) {
           try {
             const created = goalService.create(payload.agent, { objective: classification.goal })
             appendRouteLog(config, {
