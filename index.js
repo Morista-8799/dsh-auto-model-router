@@ -247,10 +247,16 @@ function classifierSystemPrompt() {
 }
 
 function buildInput(messages) {
+  // Classify ONLY the current turn. Feeding the whole conversation makes a
+  // small classifier reason over thousands of tokens and blow its output cap
+  // before emitting the JSON. The most recent user message is the task.
+  const list = Array.isArray(messages) ? messages : []
+  const last = [...list].reverse().find(m =>
+    m?.role === 'user' && m?.source?.form !== 'snapshot' && m?.source?.kind !== 'model-selection',
+  ) || [...list].reverse().find(m => m?.role === 'user') || list[list.length - 1]
   const parts = []
-  for (const m of messages || []) {
-    const content = m?.content
-    if (!Array.isArray(content)) continue
+  const content = last?.content
+  if (Array.isArray(content)) {
     for (const block of content) {
       if (block?.type === 'text') parts.push(String(block.text ?? '').slice(0, 4000))
       else if (block?.type === 'image' && block.attachment) {
@@ -261,7 +267,7 @@ function buildInput(messages) {
       }
     }
   }
-  return parts.join('\n').slice(0, 12000) || '(no text)'
+  return parts.join('\n').slice(0, 6000) || '(no text)'
 }
 
 function parseOutput(text) {
