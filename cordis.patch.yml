@@ -36,9 +36,9 @@
         orchestration:
           enabled: true
           provider: spawn
-          maxSubagents: 4
           minSubtasks: 2
           timeoutMs: 180000
+          useGoal: true
         # 能力标签（domain×特性），按所选通道实际提供的模型解析，版本感知（1214>1017）。
         # 完整默认值在 index.js DEFAULT_TAGS；这里可覆盖任一标签的候选优先级。
         tags:

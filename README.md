@@ -62,7 +62,7 @@ routes:                            # 显式覆盖（可选），大部分情况�
 | `costAware` / `costEstimate.*` / `priceService` | 成本感知切换（见下） |
 | `retryOnUnavailable` / `maxModelRetries` | 幽灵模型（provider 列出但已下线/无权限）失败时自动换模型重试（默认开，最多 3 次） |
 | `diagnostics` / `diagnosticsKeep` | 诊断日志开关（默认开）；写固定大小滚动日志，默认保留最近 500 条 |
-| `orchestration.{enabled,provider,maxSubagents,minSubtasks,timeoutMs}` | 编排层（默认开）：混合任务自动拆成子 agent，各自按能力标签选模型 |
+| `orchestration.{enabled,provider,minSubtasks,timeoutMs,useGoal}` | 编排层（默认开）：混合任务生成 goal 或子任务；**子 agent 数量上限与模型策略由 DSH 官方设置管理** |
 
 ### 路由设计：不同活交给不同模型（核心）
 
@@ -126,11 +126,17 @@ $DSH_HOME/auto-router/route-log.jsonl
 2. 用 `ctx.subagents.startActivation()` 起子 agent，各自带 `agentOptions`（`delivery:'caller'`，插件自己收结果）；
 3. `await` 全部结果，聚合成一条 user message 追加进本轮输入，让主模型汇总成完整答复。
 
+**与官方设置的关系（不重复造轮子）**：
+- 子 agent 的**并行数量上限**、**递归深度**由 DSH 设置页"子智能体"的 `maxActiveSubagents`/`maxDepth` 管理；触顶时 `ACTIVATION_LIMIT_REACHED` 只记日志、聚合已启动的部分，优雅降级。
+- 子 agent 的**默认模型**（继承亲 agent / 用户指定 / agent 指定）由官方 `subagentModelSelection` 设置管理。设置未启用时插件**完全不指定**子模型，让官方默认路由或亲 agent 继承生效；设置启用时插件只在 `allowedModels` 白名单内、按能力标签挑选（属于"agent 指定"，受白名单约束）。
+- 用户显式说"开 X 个 subagent"只会让分类器输出更多子任务，**不会绕过**官方设置的上限。
+
 约束与降级：
-- 子 agent 用 `spawn` 后端（独立上下文，不继承父会话），所以每个子任务都要自包含描述；`maxSubagents` 默认 4。
+- 子 agent 用 `spawn` 后端（独立上下文，不继承父会话），所以每个子任务都要自包含描述。
 - `timeoutMs` 默认 180s，超时或任一子任务失败只记日志，聚合已有的部分；整体不可用时**降级到单模型正常路径**，不会拖垮本轮。
 - N 个子 agent = N 份独立上下文，**缓存不共享、成本明显上升**；不需要时把 `orchestration.enabled` 设为 false。
-- 子 agent 的模型由插件直接指定（不经过 DSH 的"子模型路由"设置授权），这是插件主动控制的部分。
+
+**goal 方案**：当分类器判定任务是长周期/多阶段/需分轮用不同能力（含先后依赖），会输出 `goal`（objective 文本），插件用 `ctx.goals.create()` 创建 goal，交给 DSH 原生的 goal round driver 分轮驱动。每轮的 `<goal_round>` 消息会被分类器读取，因此**每轮可重新分类、换用不同模型**，且同一会话缓存共享、顺序依赖天然成立。goal 优先于 subtasks（有 goal 时不并行拆）。
 
 ## 成本感知切换与价格表（维护者资产）
 

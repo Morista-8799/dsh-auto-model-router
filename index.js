@@ -127,9 +127,9 @@ export const Config = z.object({
   orchestration: z.object({
     enabled: z.boolean().default(true),
     provider: z.string().default('spawn'),
-    maxSubagents: z.number().min(1).max(8).default(4),
     minSubtasks: z.number().min(2).max(8).default(2),
     timeoutMs: z.number().min(1000).max(600000).default(180000),
+    useGoal: z.boolean().default(true),
   }).default({}),
   // Capability tags resolved against the SELECTED channel's live catalog.
   // Keys are tag names; values are ordered id patterns (substring, lowercase).
@@ -182,9 +182,9 @@ function resolveConfig(raw) {
     orchestration: {
       enabled: c.orchestration?.enabled !== false,
       provider: c.orchestration?.provider || 'spawn',
-      maxSubagents: clampInt(c.orchestration?.maxSubagents, 1, 8, 4),
       minSubtasks: clampInt(c.orchestration?.minSubtasks, 2, 8, 2),
       timeoutMs: clampInt(c.orchestration?.timeoutMs, 1000, 600000, 180000),
+      useGoal: c.orchestration?.useGoal !== false,
     },
     tags: { ...DEFAULT_TAGS, ...(c.tags && typeof c.tags === 'object' ? c.tags : {}), ...(c.roles && typeof c.roles === 'object' ? c.roles : {}) },
   }
@@ -258,12 +258,13 @@ function resolveModelInChannel(config, provider, spec, availableIds) {
 function classifierSystemPrompt() {
   return [
     'Reply with ONE JSON object only. No thinking, no prose, no fences. Output the JSON as your first token.',
-    '{"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1-5,"clarity":"high|medium|low","effort":"low|high|max","features":[],"generative":false,"subtasks":[],"reason":"short"}',
+    '{"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1-5,"clarity":"high|medium|low","effort":"low|high|max","features":[],"generative":false,"goal":null,"subtasks":[],"reason":"short"}',
     'difficulty: 1-2 trivial, 3 moderate, 4-5 hard/long-horizon. clarity low = vague pronouns depending on earlier turns.',
     'effort: low trivial/vague, high moderate, max hard architecture/deep reasoning.',
     'generative: true ONLY if this turn asks to CREATE new drawing/code content NOW; false for saving/writing/moving an already-specified artifact, quoting prior constraints, or referring to previous work.',
     `features (0+ of ${FEATURES.join(', ')}): image=understand an attached image; drawing=CREATE A NEW SVG/UI/chart/icon by writing code NOW (NOT drawing: saving/writing/moving an already-specified SVG, quoting constraints, or referring to a previous drawing); long-context=large docs; realtime=fast interactive; cheap=bulk/offline.`,
     `subtasks: if the request contains MULTIPLE independent deliverables that would benefit from different models, list each as {"label":"short","domain":"${DOMAINS.join('|')}","features":[],"difficulty":1-5,"prompt":"SELF-CONTAINED instruction for a child agent that has NO access to this conversation"}. Otherwise []. A single task => [].`,
+    'goal: if the request is a LONG-RUNNING / MULTI-STAGE objective, or contains several tasks that must be done in DIFFERENT ROUNDS with DIFFERENT capabilities (including sequential dependencies where a later part needs an earlier result), output a single objective string describing the WHOLE objective with its stages. Otherwise null. A goal takes precedence over subtasks: set "subtasks":[] when goal is set.',
     'Judge ONLY the supplied task text. Do not answer it.',
   ].join('\n')
 }
@@ -289,7 +290,15 @@ function buildInput(messages) {
   const genuine = list.filter(m =>
     m?.role === 'user' && m?.source?.kind === 'user' && !m?.source?.form,
   )
-  const last = genuine[genuine.length - 1] || [...list].reverse().find(m => m?.role === 'user') || list[list.length - 1]
+  // Goal continuation rounds inject a <goal_round> message carrying the
+  // objective and round number. It is the CURRENT task text for that round,
+  // otherwise every goal round would classify from the original request and
+  // keep the same model forever.
+  const goalRound = [...list].reverse().find(m =>
+    m?.role === 'user' && m?.source?.kind === 'goal' && Number(m?.source?.round) > 0,
+  )
+  const last = goalRound || genuine[genuine.length - 1]
+    || [...list].reverse().find(m => m?.role === 'user') || list[list.length - 1]
   let current = textOf(last).slice(0, 6000)
   // For SHORT context-dependent turns ("retry", "继续", "改一下") also pass a
   // brief summary of recent GENUINE user turns so the classifier can tell what
@@ -338,6 +347,9 @@ function parseOutput(text) {
     effort: EFFORTS.includes(obj.effort) ? obj.effort : undefined,
     features,
     generative: obj.generative === true,
+    goal: typeof obj.goal === 'string' && obj.goal.trim().length > 0
+      ? obj.goal.slice(0, 2000)
+      : null,
     subtasks,
     reason: typeof obj.reason === 'string' ? obj.reason.slice(0, 200) : '',
   }
@@ -375,6 +387,27 @@ function pickTag(config, classification) {
     case 'tool-heavy': return '@tool'
     default: return '@general'
   }
+}
+
+/**
+ * Choose a child route ONLY within the official `subagentModelSelection`
+ * allowlist for the selected channel. Returns undefined when the setting is
+ * disabled or no tag pattern matches, so the official default route (or parent
+ * inheritance) applies. The plugin never bypasses the user's setting.
+ */
+function chooseChildRoute(allowedRoutes, config, targetProvider, tag) {
+  if (!Array.isArray(allowedRoutes)) return undefined
+  const ids = allowedRoutes
+    .filter(r => r && r.provider === targetProvider && typeof r.model === 'string')
+    .map(r => r.model)
+  if (!ids.length) return undefined
+  const patterns = config.tags[String(tag).replace(/^@/, '')] || []
+  for (const pattern of patterns) {
+    const p = String(pattern).toLowerCase()
+    const hit = ids.find(id => id.toLowerCase().includes(p))
+    if (hit) return { provider: targetProvider, model: hit }
+  }
+  return undefined
 }
 
 /**
@@ -547,6 +580,10 @@ export function apply(ctx, rawConfig) {
    *  the adapter stream so classification runs only ONCE per turn. */
   const currentTurnKey = (messages) => {
     const list = Array.isArray(messages) ? messages : []
+    const goalRound = [...list].reverse().find(x =>
+      x?.role === 'user' && x?.source?.kind === 'goal' && Number(x?.source?.round) > 0,
+    )
+    if (goalRound) return `goal:${goalRound.source.goalId}:${goalRound.source.round}`
     const m = [...list].reverse().find(x =>
       x?.role === 'user' && x?.source?.kind === 'user' && !x?.source?.form,
     )
@@ -555,7 +592,8 @@ export function apply(ctx, rawConfig) {
 
   /**
    * Start one child agent per subtask, each with its own model (chosen by
-   * capability tag), await their results, and return aggregated text.
+   * capability tag WITHIN the official subagent-model-selection allowlist),
+   * await their results, and return aggregated text.
    * `delivery:'caller'` means no settlement notice to the parent; the caller
    * injects the aggregate into the current turn via agent/pre-step.
    * Returns null on any failure so the caller falls back to single-model routing.
@@ -563,32 +601,42 @@ export function apply(ctx, rawConfig) {
   const runOrchestration = async (parent, signal, targetProvider, candidatePool, subtasks, sessionId) => {
     const subagents = ctx.get('subagents')
     if (!subagents || !parent || !Array.isArray(subtasks) || !subtasks.length) return null
-    const tasks = subtasks.slice(0, config.orchestration.maxSubagents)
+    // Respect the OFFICIAL setting: `subagentModelSelection` owns the child
+    // model policy (inherit parent / user default / agent-specified allowlist)
+    // and `maxActiveSubagents` owns the parallelism cap. We add no cap and no
+    // model choice of our own.
+    const modelSelection = ctx.get('subagentModelSelection')
+    let allowedRoutes
+    try { allowedRoutes = modelSelection?.allowedRoutes() } catch { allowedRoutes = undefined }
+    // allowedRoutes === undefined => setting disabled: do NOT choose a child
+    // model, let the official default route / parent inheritance apply.
     const activations = []
-    for (const t of tasks) {
+    for (const t of subtasks) {
       const tag = pickTag(config, { domain: t.domain, features: t.features, difficulty: t.difficulty, clarity: 'high' })
-      const model = resolveModelInChannel(config, targetProvider, tag, candidatePool)
-      if (!model) continue
+      const agentOptions = chooseChildRoute(allowedRoutes, config, targetProvider, tag)
       try {
         const act = await subagents.startActivation({
           provider: config.orchestration.provider,
           label: t.label || t.domain,
           parent,
           prompt: [{ type: 'text', text: t.prompt }],
-          agentOptions: { provider: targetProvider, model },
+          ...agentOptions === undefined ? {} : { agentOptions },
           delivery: 'caller',
           signal,
         })
-        activations.push({ act, t, model })
+        activations.push({ act, t, model: agentOptions?.model ?? '(inherit/default)' })
         appendRouteLog(config, {
           event: 'dispatch', session: sessionId, channel: targetProvider,
-          label: t.label, tag, model, childId: act.childId,
+          label: t.label, tag, model: agentOptions?.model ?? '(inherit/default)', childId: act.childId,
         })
       } catch (error) {
         appendRouteLog(config, {
           event: 'dispatch-error', session: sessionId, channel: targetProvider,
-          label: t.label, model, message: String(error?.message || error).slice(0, 200),
+          label: t.label, message: String(error?.message || error).slice(0, 200),
         })
+        // Official parallelism cap reached: keep the already-started children,
+        // do not keep hammering the activation pool.
+        if (String(error?.code) === 'ACTIVATION_LIMIT_REACHED') break
       }
     }
     if (!activations.length) return null
@@ -1107,8 +1155,35 @@ export function apply(ctx, rawConfig) {
         }
         state.pending = { key, classification, targetProvider }
 
-        const subtasks = classification?.subtasks || []
-        if (config.orchestration.enabled && subtasks.length >= config.orchestration.minSubtasks) {
+        // Goal-based orchestration: a long-running / multi-stage / sequential
+        // objective is driven by DSH's native goal round driver. Each round is
+        // a NEW turn whose <goal_round> message the classifier reads, so every
+        // round can pick a different model. Shared conversation => cache stays.
+        const goalService = config.orchestration.useGoal ? ctx.get('goals') : undefined
+        const existingGoal = goalService?.get(payload.agent)
+        if (config.orchestration.enabled && classification?.goal && goalService
+            && (!existingGoal || existingGoal.phase !== 'active')) {
+          try {
+            const created = goalService.create(payload.agent, { objective: classification.goal })
+            appendRouteLog(config, {
+              event: 'goal-created', session: sessionId, channel: targetProvider,
+              objective: classification.goal.slice(0, 300),
+              maxGoalRounds: created?.maxGoalRounds ?? null,
+            })
+          } catch (error) {
+            appendRouteLog(config, {
+              event: 'goal-error', session: sessionId, channel: targetProvider,
+              message: String(error?.message || error).slice(0, 200),
+            })
+          }
+        }
+
+        // No self-made cap: the official `maxActiveSubagents` setting owns the
+        // parallelism limit. An explicit "开 X 个 subagent" simply produces more
+        // subtasks; the official ACTIVATION_LIMIT_REACHED degrades gracefully.
+        const subtasks = classification?.goal ? [] : classification?.subtasks || []
+        if (config.orchestration.enabled && !classification?.goal
+            && subtasks.length >= config.orchestration.minSubtasks) {
           const aggregated = await runOrchestration(
             payload.agent, payload.signal, targetProvider, candidatePool, subtasks, sessionId,
           )
