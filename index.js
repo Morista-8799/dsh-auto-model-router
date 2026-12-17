@@ -306,8 +306,60 @@ const DEEPSEEK_FLASH_ALIASES = new Set([
   'deepseek-ai/deepseek-v4.1-flash', 'deepseek-ai/deepseek-v4.1-flash-1214',
 ])
 
+/** Normalize a model id for comparison: lowercase and drop the provider prefix
+ *  (everything before the last '/'). Providers expose the same model under many
+ *  spellings — "ZHIPU/GLM-5.3-Flash", "glm-5.3-flash", "GLM-5.3-Flash" — so any
+ *  id-based selection or exclusion must compare normalized forms, never by
+ *  strict case-equality (the user's hard rule: providers name models every
+ *  which way; never strict-case-match). */
+const normalizeModelId = (id) => {
+  const s = String(id || '').toLowerCase().trim()
+  const slash = s.lastIndexOf('/')
+  return slash >= 0 ? s.slice(slash + 1) : s
+}
+
+/** True when `id` is covered by an excludeModels entry. Matches the SAME way
+ *  tag patterns select models — case-insensitive substring on the prefix-stripped
+ *  id — so a bare "glm-5.3-flash" excludes "ZHIPU/GLM-5.3-Flash". Previously
+ *  exclude used exact case-sensitive equality while selection used substring,
+ *  so an excluded model could still be selected (session-23439877 root cause). */
+const isExcludedModel = (id, excludeModels) => {
+  if (!Array.isArray(excludeModels) || !excludeModels.length) return false
+  const norm = normalizeModelId(id)
+  if (!norm) return false
+  return excludeModels.some(e => { const en = normalizeModelId(e); return !!en && norm.includes(en) })
+}
+
+/** True when a failure means "this model cannot be used" (try another). Pure so
+ *  it can be unit-tested; markIfUnavailable() pairs it with the session blacklist. */
+const isUnavailable = (failure) => {
+  const code = String(failure?.code || '').toUpperCase()
+  const status = Number(failure?.status)
+  if (['MODEL_UNSUPPORTED', 'UNKNOWN_MODEL', 'MODEL_NOT_FOUND', 'INVALID_MODEL', 'UPSTREAM_UNAVAILABLE', 'UPSTREAM_MODEL_UNAVAILABLE'].includes(code)) return true
+  if (status === 404) return true
+  const msg = String(failure?.message || '')
+  const lower = msg.toLowerCase()
+  // Proxy/router upstream for this model has no healthy backend. Distinct from
+  // rate limiting or auth: another catalog model can serve this request.
+  if (status === 503 && /upstream[_ -]?unavailable|no upstream available|暂无可用渠道|upstream server|code_plan\.upstream/i.test(msg)) return true
+  if (/upstream[_ -]?unavailable|no upstream available|暂无可用渠道/i.test(msg)) return true
+  // 400 with model-naming or "product not activated/enabled" wording. Providers
+  // phrase "listed but not usable on your key" many ways; alicloud DashScope
+  // returns 400 invalid_parameter_error "The product is not activated". Before
+  // this, that matched NO branch (code INVALID_REQUEST, message had none of the
+  // old keywords), so willRetry was false and the 400 surfaced with no fallback.
+  // Same class as a delisted model: another catalog model can serve, so retry.
+  if (status === 400 && /model|not found|does not exist|unavailable|deprecated|invalid model|not activated|not enabled|not yet activated|not been activated/.test(lower)) return true
+  // API key valid but its access scope excludes THIS model (TokenHub 403002).
+  // Surfaced to the user as "API 密钥无效" — the key is fine, the model isn't
+  // authorized. Retrying another model is exactly the right recovery.
+  if (/not authorized to access model|无权访问模型|access model .* not authorized|403002|403004/i.test(msg)) return true
+  if (status === 403 && /model|api key|permission/i.test(lower)) return true
+  return false
+}
+
 function resolveModelInChannel(config, provider, spec, availableIds, options = undefined) {
-  const ids = availableIds.map(id => String(id)).filter(id => !config.excludeModels.includes(id))
+  const ids = availableIds.map(id => String(id)).filter(id => !isExcludedModel(id, config.excludeModels))
   if (!ids.length) return null
   const pickTag = (tag) => {
     const patterns = config.tags[tag] || []
@@ -735,28 +787,8 @@ export function apply(ctx, rawConfig) {
   // its model list.
   const unavailable = new Map()
 
-  /** True when a failure means "this model cannot be used" (try another). */
-  const isUnavailable = (failure) => {
-    const code = String(failure?.code || '').toUpperCase()
-    const status = Number(failure?.status)
-    if (['MODEL_UNSUPPORTED', 'UNKNOWN_MODEL', 'MODEL_NOT_FOUND', 'INVALID_MODEL', 'UPSTREAM_UNAVAILABLE', 'UPSTREAM_MODEL_UNAVAILABLE'].includes(code)) return true
-    if (status === 404) return true
-    const msg = String(failure?.message || '')
-    const lower = msg.toLowerCase()
-    // Proxy/router upstream for this model has no healthy backend. Distinct
-    // from rate limiting or auth: another catalog model can serve this request.
-    if (status === 503 && /upstream[_ -]?unavailable|no upstream available|暂无可用渠道|upstream server|code_plan\.upstream/i.test(msg)) return true
-    if (/upstream[_ -]?unavailable|no upstream available|暂无可用渠道/i.test(msg)) return true
-    // 400 with model-naming wording often means a delisted/invalid model name.
-    if (status === 400 && /model|not found|does not exist|unavailable|deprecated|invalid model/.test(lower)) return true
-    // API key valid but its access scope excludes THIS model (TokenHub 403002).
-    // Surfaced to the user as "API 密钥无效" — the key is fine, the model isn't
-    // authorized. Retrying another model is exactly the right recovery.
-    if (/not authorized to access model|无权访问模型|access model .* not authorized|403002|403004/i.test(msg)) return true
-    if (status === 403 && /model|api key|permission/i.test(lower)) return true
-    return false
-  }
-
+  // isUnavailable() lives at module scope (pure) so it can be unit-tested;
+  // markIfUnavailable() below pairs it with this session's blacklist.
   /** Mark BOTH candidates of classification and main forwarding unhealthy.
    * Otherwise every retry re-wastes provider calls on the same dead DeepSeek.
    */
@@ -1166,7 +1198,7 @@ export function apply(ctx, rawConfig) {
       // Exclude models already found unavailable this session (delisted/stale
       // entries a provider still lists). Ephemeral: a restart re-probes them.
       const blocked = unavailable.get(targetProvider) || new Set()
-      const candidatePool = availableIds.filter(id => !blocked.has(id) && !config.excludeModels.includes(id))
+      const candidatePool = availableIds.filter(id => !blocked.has(id) && !isExcludedModel(id, config.excludeModels))
 
       let classification
       const cached = state.pending
@@ -1461,7 +1493,7 @@ export function apply(ctx, rawConfig) {
           availableIds = (offered || []).map(m => m.id)
         } catch { /* fall through */ }
         const blocked = unavailable.get(targetProvider) || new Set()
-        const candidatePool = availableIds.filter(id => !blocked.has(id) && !config.excludeModels.includes(id))
+        const candidatePool = availableIds.filter(id => !blocked.has(id) && !isExcludedModel(id, config.excludeModels))
 
         let classification
         try {

@@ -184,4 +184,8 @@ $DSH_HOME/auto-router/route-log.jsonl
 
 ## 版本
 
-插件版本 `0.2.6`。只在 Auto 请求里附加 provider、真实 model 与宿主 DeepSeek Harness 三项事实，并要求**用用户当前提问的语言**回答身份问题；不提供固定语言的回答模板，也不逐字复述运行时说明。不使用路由的会话不做这类身份注入，也不拿品牌名当反面身份提示。分类和转发固定复用初始加载取得的 `llm` 服务句柄，避免后续 step 在失活上下文里重新解析服务；分类失败日志带调用栈和候选数量。分类默认允许最多 4096 个输出 token、20 秒，避免复杂任务把 JSON 全耗在思考上；失败仍严格报错。分类器与主转发、辅助请求共享失效模型黑名单，不反复撞已知不可用模型。目标 DSH `^0.3.0-rc.2`（经 `Runtime.getVersion` 核实）。调研快照：2026-12-16。
+插件版本 `0.2.7`。
+
+**0.2.7**：修复 alicloud DashScope 400「The product is not activated」(产品未开通) 不回退——`isUnavailable()` 的 400 分支补认 `not activated`/`not enabled` 等措辞，命中即拉黑并换下一个候选模型重试（不再把 400 原样透传给用户）；`excludeModels` 改为与标签选择一致的「大小写不敏感 + 去 provider 前缀子串」匹配（`normalizeModelId`/`isExcludedModel`），杜绝「带前缀的大小写变体（如 `ZHIPU/GLM-5.3-Flash`）被选中、却挡不住配置里的 `glm-5.3-flash` 排除项」。`isUnavailable` 提到模块顶层便于单测。mock 新增 alicloud 400 单测与端到端回退验证。
+
+**0.2.6**：只在 Auto 请求里附加 provider、真实 model 与宿主 DeepSeek Harness 三项事实，并要求**用用户当前提问的语言**回答身份问题；不提供固定语言的回答模板，也不逐字复述运行时说明。不使用路由的会话不做这类身份注入，也不拿品牌名当反面身份提示。分类和转发固定复用初始加载取得的 `llm` 服务句柄，避免后续 step 在失活上下文里重新解析服务；分类失败日志带调用栈和候选数量。分类默认允许最多 4096 个输出 token、20 秒，避免复杂任务把 JSON 全耗在思考上；失败仍严格报错。分类器与主转发、辅助请求共享失效模型黑名单，不反复撞已知不可用模型。目标 DSH `^0.3.0-rc.2`（经 `Runtime.getVersion` 核实）。调研快照：2026-12-16。

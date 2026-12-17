@@ -80,7 +80,7 @@ source = source.replaceAll(/^import ([\w$]+) from '([^']+)'$/gm,
 globalThis.__orchestratorMocks = mocks
 // Test-only imports of pure helpers, appended to the in-memory source rather
 // than leasing internal wrappers into the actual plugin package's API.
-source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags }'
+source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags, isUnavailable as __testIsUnavailable, isExcludedModel as __testIsExcludedModel, normalizeModelId as __testNormalizeModelId }'
 let plugin
 try {
   plugin = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
@@ -605,6 +605,85 @@ const directDecision = await capturedLlmPreStep({
 assert.equal(directDecision.untouchedByPlugin, true, 'direct route passes pre-step unchanged')
 assert.equal(directDecision.messages.length, 0, 'no identity text is injected into a direct route')
 assert.equal(classifierCalls, classifierCountBeforeDirect, 'direct routes do not invoke our classifier')
+// --- Regression: alicloud-style "product is not activated" 400 must retry ---
+// Providers phrase "listed but not usable on your key" many ways; alicloud
+// DashScope returns 400 invalid_parameter_error "The product is not activated".
+// Before the fix this matched NO isUnavailable() branch (code INVALID_REQUEST,
+// message had none of the old 400 keywords) -> willRetry:false, 400 surfaced.
+assert.equal(plugin.__testIsUnavailable({
+  code: 'INVALID_REQUEST', status: 400,
+  message: '400: {"message":"The product is not activated, please confirm that you have activated products and try again after activation.","type":"invalid_request_error","param":null,"code":"invalid_parameter_error"}',
+}), true, 'alicloud "product is not activated" 400 is an unavailable model')
+// Regression guards: still false for genuine rate limits / generic bad requests.
+assert.equal(plugin.__testIsUnavailable({ code: 'RATE_LIMIT', status: 429, message: 'Too many requests' }), false)
+assert.equal(plugin.__testIsUnavailable({ code: 'INVALID_REQUEST', status: 400, message: 'context length exceeded' }), false, 'a generic 400 with no model/activation wording is not unavailable')
+// Regression guards: previously handled cases still match.
+assert.equal(plugin.__testIsUnavailable({ code: 'MODEL_NOT_FOUND', status: 400 }), true)
+assert.equal(plugin.__testIsUnavailable({ code: 'SERVER', status: 503, message: '暂无可用渠道 / No upstream available.' }), true)
+assert.equal(plugin.__testIsUnavailable({ status: 403, message: '403002 not authorized to access model' }), true)
 
+// --- excludeModels must match the way tags select: case-insensitive, prefix-stripped ---
+// alicloud exposes "ZHIPU/GLM-5.3-Flash"; the configured exclude entry is the bare
+// "glm-5.3-flash". Strict case-equality missed it; the tag pattern then selected it.
+assert.equal(plugin.__testIsExcludedModel('ZHIPU/GLM-5.3-Flash', ['glm-5.3-flash']), true)
+assert.equal(plugin.__testIsExcludedModel('GLM-5.3-Flash', ['glm-5.3-flash']), true, 'case differences do not slip past exclude')
+assert.equal(plugin.__testIsExcludedModel('glm-5.3-flashx', ['glm-5.3-flash']), true, 'substring after normalization: flash covers flashx')
+assert.equal(plugin.__testIsExcludedModel('deepseek-v4.1-flash', ['glm-5.3-flash', 'qwen3.8-27b']), false, 'unrelated models are not excluded')
+assert.equal(plugin.__testIsExcludedModel('Qwen/Qwen3.8-27B', ['qwen3.8-27b']), true, 'prefixed CamelCase qwen excluded by bare id')
+assert.equal(plugin.__testIsExcludedModel('anything', []), false)
+assert.equal(plugin.__testNormalizeModelId('ZHIPU/GLM-5.3-Flash'), 'glm-5.3-flash')
+
+// --- End-to-end: the 400 no longer terminates; the adapter retries the next candidate ---
+let notActivatedPreStep
+const notActivatedAgent = { id: 'session-not-activated', ctx: { on: (_n, fn) => { notActivatedPreStep = fn }, effect: fn => fn() } }
+let onCreatedNotActivated
+const notActivatedModel = 'alicloud/GLM-5.3-Flash'
+const notActivatedCtx = {
+  ...context,
+  on: (_n, cb) => { onCreatedNotActivated = cb },
+  llm: {
+    ...context.llm,
+    listModels: async () => [{ id: notActivatedModel }, { id: 'deepseek-v4.1-flash' }],
+    stream: async function* (options) {
+      forwardedOptions.push(options)
+      if (options.model === notActivatedModel) {
+        yield { type: 'finish', reason: { kind: 'error', failure: {
+          code: 'INVALID_REQUEST', status: 400,
+          message: '400: {"message":"The product is not activated, please confirm that you have activated products and try again after activation.","type":"invalid_request_error","param":null,"code":"invalid_parameter_error"}',
+        } } }
+        return
+      }
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'text-delta', index: 0, text: 'recovered after activation 400' }
+      yield { type: 'finish', reason: { kind: 'complete' } }
+    },
+  },
+}
+plugin.apply(notActivatedCtx, { enabled: true, costAware: false, diagnostics: false })
+onCreatedNotActivated({ agent: notActivatedAgent })
+classifierResponses.push({ domain: 'general', difficulty: 1, features: [], effort: 'low', goal: null, subtasks: [] })
+classifierCalls = classifierResponses.length - 1
+await notActivatedPreStep({
+  modelSelection: { provider: 'auto-router', model: 'alicloud' }, agent: notActivatedAgent,
+  messages: [{ ...original, id: 'human-not-activated' }], signal: new AbortController().signal,
+}, next)
+const notActivatedBefore = forwardedOptions.length
+const notActivatedChunks = []
+for await (const chunk of adapter.stream({
+  provider: 'auto-router', model: 'alicloud',
+  messages: [{ ...original, id: 'human-not-activated' }], sessionId: notActivatedAgent.id,
+  signal: new AbortController().signal,
+})) notActivatedChunks.push(chunk)
+assert.deepEqual(forwardedOptions.slice(notActivatedBefore).map(o => o.model), [
+  notActivatedModel, 'deepseek-v4.1-flash',
+], 'a "product is not activated" 400 retries the next real candidate instead of surfacing')
+assert.ok(notActivatedChunks.some(c => c.text === 'recovered after activation 400'), 'healthy candidate output reaches the consumer')
+assert.ok(!notActivatedChunks.some(c => c.reason?.kind === 'error'), 'the 400 terminal error is not leaked to the consumer')
+// The dead model is now blacklisted, so an auxiliary call skips it too.
+for await (const _ of adapter.stream({
+  provider: 'auto-router', model: 'alicloud', purpose: 'session-title',
+  messages: [{ ...original, id: 'human-not-activated' }],
+})) { /* aux bypasses classification */ }
+assert.equal(forwardedOptions.at(-1).model, 'deepseek-v4.1-flash', 'auxiliary calls skip the blacklisted not-activated model')
 console.log('PASS: real plugin apply; goal creation, phase-aware goal rounds, cached classification, and explicit child routes verified.')
 process.exitCode = 0

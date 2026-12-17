@@ -48,6 +48,7 @@
 16. **不重复造轮子（用户明确要求）**：子 agent 的**数量上限**交给官方 `maxActiveSubagents`。**模型策略上，插件接管"由 agent 决定"这一档**（用户原话）——按能力标签在所选 Auto 通道内自由挑选（用户的通道选择即界定了插件的自由度）。若用户额外开启官方 `subagentModelSelection` 并配置 `allowedModels` 白名单，插件会被白名单进一步收紧；否则插件完全自主选择。
 17. **goal 方案（用户提出）**：许愿式编程、多阶段/多轮需不同能力的任务 → 分类器输出 `goal`（objective），插件 `ctx.goals.create()`，交给 DSH 原生 `dsh-goal-round-driver` 分轮驱动。每轮 `<goal_round>` 消息成为分类器输入，故每轮可换模型；缓存共享、顺序依赖天然成立。**goal 优先于 subtasks**。
 18. 用户环境规则：工作区文件洁癖、临时文件放 `.tmp` 并清理、文件只退休不删、及时 git commit、改动删信息要另处记下、本机有 RapidOCR 省 token。
+19. **模型 id 匹配一律大小写不敏感 + 去 provider 前缀，绝不严格大小写匹配**（用户硬规则：「各个提供商怎么写模型名称的都有，绝对不能按大小写严格匹配」）。`normalizeModelId()` 小写并去掉最后一个 `/` 前的前缀；`isExcludedModel()` 与标签选择 `pickTag/resolveModelInChannel` 用同一种「大小写不敏感子串」比对，排除与选择策略必须一致，否则带前缀的大小写变体（如 `ZHIPU/GLM-5.3-Flash` vs 配置里的 `glm-5.3-flash`）会被选中却挡不住。
 
 ## 3. 运行机制（当前实现，逐步核对用）
 
@@ -116,6 +117,7 @@
 | 25 | 真正执行仓库任务若干步后报 `cannot get required service "llm" in inactive context` | 每个后续 step 重新通过 `ctx.llm` 走 Cordis 上下文解析，可能命中失活 scope | apply 时固定捕获服务 `const llm = ctx.llm`，后续投递/分类/辅助调用都用该句柄；错误日志补 stack 和候选数；用"加载后再访问 ctx.llm 必抛"的 mock 验证 |
 | 26 | 模型回答身份时反复思考词与宿主品牌的关系；用户指出宿主与 Model 并不互相排斥 | 旧 identityLine 用 `do not substitute family name like DeepSeek` 作负面示例，既引入品牌名又未明确回答格式 | 改为 provider/displayName/model/host 三元事实 + 固定中文格式；不再写负面品牌身份示例。mock 已验证 REST Direct 请求完全绕过这层。原始非 Auto 出错的 header 与 persona 原文仍待指定 session 定位；不确定其根因前不再断言“DSH 与模型身份提示互相冲突” |
 | 27 | 英文、日文等其他语言问“你是什么模型”时，回答反而使用中文，还会把运行时说明念出来 | `identityLine` 附加了“中文身份问题使用该句”的指令和固定中文模板；模板让回答语言由提示词而非用户当前提问决定 | v0.2.6 保留三元事实，改为跟随用户当前提问语言的自然回答，不逐字复述运行时说明、不使用固定语言模板；mock 检查无中文模板且原有 system 保留 |
+| 28 | session-23439877：alicloud 通道第 7 轮主请求派到 `ZHIPU/GLM-5.3-Flash`，DashScope 返 400 `invalid_parameter_error`「The product is not activated」(产品未开通)，`willRetry:false` 把 400 原样透传给用户、不回退；aux(session-title)也反复撞同一死模型 | `isUnavailable()` 400 分支只认 `model/not found/unavailable/deprecated/invalid model`，漏掉阿里云「not activated/not enabled」措辞；code 是 `INVALID_REQUEST` 非 `MODEL_NOT_FOUND`，无一分支命中→不拉黑不换候选。次要：`excludeModels` 用精确大小写敏感 `includes(id)`，而标签选择用大小写不敏感子串，`glm-5.3-flash` 排除项挡不住带前缀的 `ZHIPU/GLM-5.3-Flash`，死模型照样被选中 | ①`isUnavailable()` 400 分支补 `not activated\|not enabled\|not yet activated\|not been activated`；②新增 `normalizeModelId`(小写+去 provider 前缀) 与 `isExcludedModel`(大小写不敏感子串，与标签选择同策略)，四处 `excludeModels` 全改用之；③`isUnavailable` 提到模块顶层(纯函数)便于单测+导出。mock 加 alicloud 400 单测与端到端回退验证(死模型→400→拉黑→换 `deepseek-v4.1-flash` 成功，aux 也跳过黑名单) |
 
 ## 7. DSH API 硬约束清单（查证过的，勿假设）
 
