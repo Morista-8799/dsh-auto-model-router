@@ -30,6 +30,8 @@
 
 1. **路径 1：注册虚拟 provider `auto-router`，显示为 "Auto"**；其"模型列表"= 其他已注册 provider 的显示名（如"腾讯云TokenHub"）。用户选 `Auto / 某provider` = 显式 opt-in，不选就完全无感。
 2. **真正改模型**：在 adapter `stream()` 里转发到真实 provider/model；不改 persona、不覆盖官方 `{model}` 变量。DSH `dsh-agent-loop/src/index.ts:221-222` 的 variable 来自当前 modelSelection/options，Auto 的 model 实际是 providerId，而不是最终真实 modelId；所以主请求附加 provider、真实 model、宿主 DeepSeek Harness 三元事实，以及固定中文回答格式"我是{provider}提供的{model}模型，目前运行在 DeepSeek Harness 中"。不把品牌名写成反例/负面身份；Direct 非 Auto 请求原样通过，不做这类身份注入。
+  - **宿主边界（用户于 2026-12-17 明确，优先级高）**：插件是“提供更多功能”，**不是魔改 DSH 本体**。不全局改写/覆盖 DSH 的 system prompt、persona、agent presets；不修改 Chat 模式的现有 prefix。所聊模式（DSH 0.3.0-rc.3 新增）把“该助手为 DeepSeek，由深度求索公司创造”作为其携带的 persona，但其自有行为由官方决定，**Chat 自身问题不在此插件的责任范围**。扩展只通过注册 Auto provider/adapter 和受功能的 scoped hook 做；此次三元事实也仅在本插件实际路由的真实请求里附加，不再额外修改宿主。
+  - **非 Auto 隔离**：直连请求在 pre-step 中原样 next，不分类、不注入身份信息、不指定模型、不建 goal、不派子 agent。Harness 能充当正确的事实传递层，但不等于改变底层权重；prompt 清楚时仍把模型说错，是模型自述失实，不是拿宿主 persona 做遮盖。
 3. **每轮（每个 step）重新分类、动态切换**，不是开局选一次锁死。同一会话里"写工具"上旗舰、"改一行"落 flash。
 4. **分类器**：纯 LLM、temperature 0、只传当前轮文本（短指令带上文摘要）、输出严格 JSON、`maxOutputTokens` 默认 4096、`timeoutMs` 默认 20000。失败/超时/解析失败换同类候选；`onClassifyFailure: error` **严格模式**——分类失败直接报错，绝不静默降级到便宜模型（用户明确反对 fallback 掩盖问题）。
 5. **能力标签（domain × 特性），不是"简单用小模型、复杂用大杯**：`pickTag()` 优先级 = 特性 feature（drawing > image > realtime > cheap-batch > long-context）> domain 标签（coding fast/deep、reasoning、writing、tool、general）。**初衷原话："不同的大模型擅长的方向不同，所以不同的活交给不同的大模型干。"**
