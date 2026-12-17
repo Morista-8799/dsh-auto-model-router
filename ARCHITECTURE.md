@@ -29,7 +29,7 @@
 ## 2. 已确认的设计决策清单（用户一路纠出来的，勿回退）
 
 1. **路径 1：注册虚拟 provider `auto-router`，显示为 "Auto"**；其"模型列表"= 其他已注册 provider 的显示名（如"腾讯云TokenHub"）。用户选 `Auto / 某provider` = 显式 opt-in，不选就完全无感。
-2. **真正改模型**：在 adapter `stream()` 里转发到真实 provider/model；不改 persona、不覆盖官方 `{model}` 变量。DSH `dsh-agent-loop/src/index.ts:221-222` 的 variable 来自当前 modelSelection/options，Auto 的 model 实际是 providerId，而不是最终真实 modelId；所以主请求附加 provider、真实 model、宿主 DeepSeek Harness 三元事实，以及固定中文回答格式"我是{provider}提供的{model}模型，目前运行在 DeepSeek Harness 中"。不把品牌名写成反例/负面身份；Direct 非 Auto 请求原样通过，不做这类身份注入。
+2. **真正改模型**：在 adapter `stream()` 里转发到真实 provider/model；不改 persona、不覆盖官方 `{model}` 变量。DSH `dsh-agent-loop/src/index.ts:221-222` 的 variable 来自当前 modelSelection/options，Auto 的 model 实际是 providerId，而不是最终真实 modelId；所以主请求附加 provider、真实 model、宿主 DeepSeek Harness 三元事实，并明确用用户当前提问的语言回答身份问题。不固定回答语言，不提供逐字模板，也不把运行时说明原样念出来；不把品牌名写成反例/负面身份；Direct 非 Auto 请求原样通过，不做这类身份注入。
   - **宿主边界（用户于 2026-12-17 明确，优先级高）**：插件是“提供更多功能”，**不是魔改 DSH 本体**。不全局改写/覆盖 DSH 的 system prompt、persona、agent presets；不修改 Chat 模式的现有 prefix。所聊模式（DSH 0.3.0-rc.3 新增）把“该助手为 DeepSeek，由深度求索公司创造”作为其携带的 persona，但其自有行为由官方决定，**Chat 自身问题不在此插件的责任范围**。扩展只通过注册 Auto provider/adapter 和受功能的 scoped hook 做；此次三元事实也仅在本插件实际路由的真实请求里附加，不再额外修改宿主。
   - **非 Auto 隔离**：直连请求在 pre-step 中原样 next，不分类、不注入身份信息、不指定模型、不建 goal、不派子 agent。Harness 能充当正确的事实传递层，但不等于改变底层权重；prompt 清楚时仍把模型说错，是模型自述失实，不是拿宿主 persona 做遮盖。
 3. **每轮（每个 step）重新分类、动态切换**，不是开局选一次锁死。同一会话里"写工具"上旗舰、"改一行"落 flash。
@@ -115,6 +115,7 @@
 | 24 | 真实复杂任务过不了分类，JSON 输出为空，还重复撞失效上游 | 1024 tokens 全被 thinking 吞掉；分类失败原先不记黑名单，辅助调用也再撞死模型 | 分类预算默认 4096 / 20s；分类终态错误和异常按 isUnavailable 共同拉黑、影响下一步分类与辅助请求；保留严格 fail，不偷塞任意便宜模型做复杂任务 |
 | 25 | 真正执行仓库任务若干步后报 `cannot get required service "llm" in inactive context` | 每个后续 step 重新通过 `ctx.llm` 走 Cordis 上下文解析，可能命中失活 scope | apply 时固定捕获服务 `const llm = ctx.llm`，后续投递/分类/辅助调用都用该句柄；错误日志补 stack 和候选数；用"加载后再访问 ctx.llm 必抛"的 mock 验证 |
 | 26 | 模型回答身份时反复思考词与宿主品牌的关系；用户指出宿主与 Model 并不互相排斥 | 旧 identityLine 用 `do not substitute family name like DeepSeek` 作负面示例，既引入品牌名又未明确回答格式 | 改为 provider/displayName/model/host 三元事实 + 固定中文格式；不再写负面品牌身份示例。mock 已验证 REST Direct 请求完全绕过这层。原始非 Auto 出错的 header 与 persona 原文仍待指定 session 定位；不确定其根因前不再断言“DSH 与模型身份提示互相冲突” |
+| 27 | 英文、日文等其他语言问“你是什么模型”时，回答反而使用中文，还会把运行时说明念出来 | `identityLine` 附加了“中文身份问题使用该句”的指令和固定中文模板；模板让回答语言由提示词而非用户当前提问决定 | v0.2.6 保留三元事实，改为跟随用户当前提问语言的自然回答，不逐字复述运行时说明、不使用固定语言模板；mock 检查无中文模板且原有 system 保留 |
 
 ## 7. DSH API 硬约束清单（查证过的，勿假设）
 

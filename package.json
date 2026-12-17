@@ -1,6 +1,6 @@
 {
   "name": "dsh-auto-model-router",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Per-turn LLM classification and cost-aware model routing for DeepSeek Harness",
   "type": "module",
   "license": "MIT",

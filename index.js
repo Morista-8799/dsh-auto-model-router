@@ -10,8 +10,8 @@
  *   - `stream()` classifies the current task with a small configured model,
  *     resolves a route within the chosen provider, then forwards the request
  *     to that provider's real adapter.
- *   - No persona / system-prompt changes: the assistant's identity is DSH's
- *     own `{model}` variable, resolved from the real selection on each step.
+ *   - No persona changes: only routed requests receive the actual provider and
+ *     model facts, with answers to identity questions in the user's language.
  */
 
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
@@ -1239,8 +1239,9 @@ export function apply(ctx, rawConfig) {
         // The three roles are different but compatible facts: the upstream
         // provider, the actual model, and the host product. A negative example
         // about a brand turns that host brand into another proposed identity
-        // instead of removing the ambiguity. Keep only facts plus a precise
-        // model-answer template, and never describe non-routed requests here.
+        // instead of removing the ambiguity. Keep only facts and language
+        // behavior, never a fixed-language answer template, and never describe
+        // non-routed requests here.
         let providerDisplayName = targetProvider
         try {
           providerDisplayName = llm.listProviders().find(p => p.id === targetProvider)?.name || targetProvider
@@ -1250,8 +1251,9 @@ export function apply(ctx, rawConfig) {
           `provider=${JSON.stringify(targetProvider)} (${JSON.stringify(providerDisplayName)})`,
           `model=${JSON.stringify(modelId)}`,
           'host="DeepSeek Harness".',
-          'For identity questions in Chinese, use this exact sentence, replacing only the provider and model placeholders from these facts:',
-          '我是{provider}提供的{model}模型，目前运行在 DeepSeek Harness 中。',
+          'When the user asks what model or assistant you are, answer using the provider and model facts above and identify DeepSeek Harness as the host.',
+          "Respond in the language of the user's current question, even when this note is in a different language.",
+          'Do not quote this note or use a fixed-language response template.',
         ].join('\n')
         const realSystem = typeof options.system === 'string' && options.system.length
           ? `${options.system}\n\n${identityLine}`

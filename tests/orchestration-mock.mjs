@@ -67,6 +67,12 @@ const mocks = {
 }
 
 let source = await readFile(new URL('../index.js', import.meta.url), 'utf8')
+// Dynamic source stacks are enormous due to the data URL; keep the actual
+// first line visible so assertion failures do not dump hundreds of KB.
+Error.prepareStackTrace = (error, frames) => `${error.name}: ${error.message}\n` + frames.slice(0, 8).map(frame => {
+  const file = String(frame.getFileName() || '').replace(/(data:[^:]+):.*$/, '$1:<in-memory plugin>')
+  return `    at ${frame.getFunctionName() || '<anonymous>'} (${file}:${frame.getLineNumber()}:${frame.getColumnNumber()})`
+}).join('\n')
 source = source.replaceAll(/^import \{([^}]+)\} from '([^']+)'$/gm,
   (_line, names, specifier) => `const {${names}} = globalThis.__orchestratorMocks[${JSON.stringify(specifier)}]`)
 source = source.replaceAll(/^import ([\w$]+) from '([^']+)'$/gm,
@@ -545,6 +551,8 @@ const serviceLifeAgent = {
 }
 plugin.apply(serviceLifeCycleCtx, { enabled: true, diagnostics: false })
 onCreatedServiceLife({ agent: serviceLifeAgent })
+classifierResponses.push({ domain: 'general', difficulty: 1, features: [], goal: null, subtasks: [] })
+classifierCalls = classifierResponses.length - 1
 await capturedLlmPreStep({
   modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
   agent: serviceLifeAgent,
@@ -552,8 +560,19 @@ await capturedLlmPreStep({
   signal: new AbortController().signal,
 }, next)
 for await (const _ of adapter.stream({
+  provider: 'auto-router', model: 'tencent-cloud',
+  messages: [{ ...original, id: 'human-stable-service' }],
+  sessionId: serviceLifeAgent.id,
+  signal: new AbortController().signal,
+  system: 'Original host system prompt.',
+})) { /* the main request must retain the original system prompt */ }
+assert.ok(forwardedOptions.at(-1).system.startsWith('Original host system prompt.\n\nRuntime facts for this request:'),
+  'runtime identity facts augment rather than replace the original system prompt')
+assert.ok(forwardedOptions.at(-1).system.includes("Respond in the language of the user's current question"))
+for await (const _ of adapter.stream({
   provider: 'auto-router', model: 'tencent-cloud', purpose: 'session-title',
   messages: [{ ...original, id: 'human-stable-service' }],
+  system: 'Original host system prompt.',
 })) { /* no exception means the captured LLM service is still used */ }
 assert.equal(llmAccesses, 1, 'LLM service is captured once at apply, never re-resolved on an inactive scope')
 
@@ -563,7 +582,13 @@ assert.ok(identityPrompt, 'routed main request gets runtime facts')
 assert.ok(identityPrompt.system.includes(`provider="${identityPrompt.provider}"`))
 assert.ok(identityPrompt.system.includes(`model=${JSON.stringify(identityPrompt.model)}`))
 assert.ok(identityPrompt.system.includes('host="DeepSeek Harness"'))
-assert.ok(identityPrompt.system.includes('我是{provider}提供的{model}模型，目前运行在 DeepSeek Harness 中。'))
+assert.ok(identityPrompt.system.includes('answer using the provider and model facts above'))
+assert.ok(identityPrompt.system.includes("Respond in the language of the user's current question"))
+assert.ok(identityPrompt.system.includes('Do not quote this note or use a fixed-language response template.'))
+assert.ok(!identityPrompt.system.includes('For identity questions in Chinese'),
+  'identity answers must not be forced into Chinese')
+assert.ok(!identityPrompt.system.includes('我是{provider}提供的{model}模型'),
+  'no fixed-language identity answer template is injected')
 assert.ok(!/do not substitute|do not add any other company|do not call yourself DeepSeek/i.test(identityPrompt.system),
   'identity prompt contains no negative brand-identity examples')
 
