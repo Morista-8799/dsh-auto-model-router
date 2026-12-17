@@ -86,6 +86,18 @@ routes:                            # 显式覆盖（可选），大部分情况�
 - 写死的具体 id 若不在该通道，也会回退到 flash 标签，不再报 "no configured model"。
 - 分类器同理：候选都不在所选通道时，追加该通道的 flash 模型兜底。
 
+## 官方价格目录与跨渠道成本排序
+
+插件现在加载一份**按官方价格从低到高排的模型目录**（`docs/official-model-catalog.json`），来源是各厂商公开 API 定价文档。当路由需要做成本比较时：
+
+1. **先看实时价**：已安装 `dsh-cost-meter` 且 `priceService: true` 时用插件实际费率。
+2. **再查 CSV 包内表**：按 provider 名 + model id 查找已知渠道的固定价。
+3. **最后用官方目录反向查**：**完全忽略 provider 名**，只凭 model id 匹配目录——无论你的 channel 叫什么名字、是不是自建中转站，只要它卖的模型在目录里就能拿到可比价格。
+
+不依赖任何 provider 别名的硬编码或正则；不同渠道间的相对排序基于各模型的**官方刊例价**而非某个特定服务商的实际折扣。缓存命中输入价与普通输入价分列记录；峰谷时段、批量难度、活动折扣等分别标记。
+
+目录涵盖 DeepSeek（Flash / Pro）、阿里云 Qwen（含多档输入长）、智谱 GLM、MiniMax、小米 MiMo、腾讯混元 TokenHub、阶跃 StepFun、美团 LongCat、中国电信星辰等 17 家主体的现行型号。Kimi 目前缺少公开价格数值，标为待核；零一万物旧 API、书生 InternLM 迁移中均排除。
+
 ## 模型 id 与调用参数
 
 `routes[].use` 必须写 provider 的**调用参数**（模型 id），不是营销名。例如 TokenHub 的 DeepSeek V4.1 Flash 是 `deepseek/deepseek-flash`。以 [TokenHub 模型列表](https://cloud.tencent.com/document/product/1823/130051)为准。已下线模型不要写：`hy4-preview`、`deepseek-v4.1-flash-1017`（2026-12-14 下线，改用 `deepseek/deepseek-flash`）。
