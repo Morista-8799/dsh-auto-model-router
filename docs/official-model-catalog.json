@@ -1,0 +1,682 @@
+{
+  "schema_version": 1,
+  "retrieved_on": "2026-12-17",
+  "title": "国内 API 模型与官方价格目录（第一轮核实）",
+  "scope": "国内可通过 API 调用的对话、代码及多模态文本模型；不含纯绘图、视频、TTS、音乐专用产品。新版 ID 以官方模型调用文档中的 model 字段为准；控制台产品名只作辅助识别。",
+  "verification": {
+    "policy": "官方模型目录、官方模型文档、官方价格页的原文与小范围证据为唯一入库依据。官方域名重定向以 web_fetch 实际落地地址为准。检索未成功的内容继续留作待核，不以第三方汇总、模型自述或记忆填充。",
+    "authenticated_calls": false,
+    "price_units": "除另行标明外，单位均为 CNY / million tokens。输入、缓存命中输入、输出分别记录；不把缓存命中价与缓存写入/存储价混成一列，也不把批量难度及活动折扣混进基础刊例价。",
+    "valuation": "本目录只提供官方可比价格与依据。第三方可有折扣，最终对路由应用时可计算近似相对排序，而不把它当成渠道真实账单或固定不变的价目。"
+  },
+  "verification_levels": {
+    "api_id_confirmed": "官方明确给出 model 参数或 ID",
+    "legacy_still_listed": "官方仍列价格或能力页，但非主推型；不得启自动路由到该类作为最新主线",
+    "planned_retirement": "有官方预下线通知；日期为预计或文案给定，不提前强制下线",
+    "discontinued": "官方已下线、返回410或明确不可提供当前默认 API 服务",
+    "migration": "官方迁移已发生，但精确新 ID 和价格仍需核对，旧名字不自动当 alias",
+    "pending_id_and_price": "有官方产品/展示页，但当前缺少精确 API ID 或可对比公开价格，不进入默认成本排序"
+  },
+  "publishers": [
+    {
+      "publisher": "DeepSeek",
+      "sources": {
+        "model_details": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+        "model_list_api": "https://api-docs.deepseek.com/zh-cn/api/list-models/",
+        "release_notes": "https://api-docs.deepseek.com/zh-cn/news/news261214/"
+      },
+      "models": [
+        {
+          "model": "deepseek-flash",
+          "version": "DeepSeek-V4.1-Flash-1214",
+          "state": "api_id_confirmed",
+          "aliases": [
+            {"id": "deepseek-v4-flash", "relation": "legacy_forwarded", "target": "deepseek-flash"},
+            {"id": "deepseek-v4-flash-vision-exp", "relation": "legacy_forwarded", "target": "deepseek-flash"}
+          ],
+          "context_window": "1M",
+          "output_limit": "最大384K",
+          "features": {
+            "vision": true,
+            "json_output": true,
+            "tool_calls": true,
+            "responses_api": true,
+            "anthropic_api": true,
+            "fim_beta": "仅非思考模式支持"
+          },
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "regions": ["官方 API"],
+            "periods": {
+              "off_peak": {"input": 1, "cached_input": 0.02, "output": 4},
+              "peak": {"input": 2, "cached_input": 0.04, "output": 8}
+            },
+            "peak_rule": "北京时间工作日（法定节假日除外）09:00–12:00、14:00–18:00；其它时间、周末及法定节假日为空闲。",
+            "notes": "官方原句'模型名请使用 deepseek-flash'；旧 deepseek-v4-flash 与 vision-exp 仍可调用但对应模型已下线，实际按1214版本处理计费。"
+          },
+          "evidence": "官方《模型&价格》表：Flash 输入高/低峰为2/1，输出高/低峰为8/4，缓存输入高/低峰为0.04/0.02；Flash有图像理解。"
+        },
+        {
+          "model": "deepseek-v4-pro",
+          "version": "DeepSeek-V4-Pro-0813",
+          "state": "api_id_confirmed",
+          "context_window": "1M",
+          "output_limit": "最大384K",
+          "features": {"vision": false, "json_output": true, "tool_calls": true},
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "regions": ["官方 API"],
+            "periods": {
+              "off_peak": {"input": 4.5, "cached_input": 0.15, "output": 13.5},
+              "peak": {"input": 9, "cached_input": 0.3, "output": 27}
+            },
+            "peak_rule": "北京时间工作日（法定节假日除外）09:00–12:00、14:00–18:00；其余为空闲。"
+          },
+          "evidence": "官方《模型&价格》表：Pro 输入高/低峰为9/4.5，输出高/低峰为27/13.5，缓存命中高/低峰为0.30/0.15。"
+        }
+      ]
+    },
+    {
+      "publisher": "阿里云 · 通义千问",
+      "sources": {
+        "model_overview": "https://help.aliyun.com/zh/model-studio/models",
+        "model_pricing": "https://help.aliyun.com/zh/model-studio/model-pricing"
+      },
+      "notes": "本轮只检已逐项打开主型号页，不穷尽全部 Qwen 开源尺寸、历史快照、视频、音频与所有旧版兼容系列。这里所列货币/标准价不含限时优惠等活动。",
+      "models": [
+        {
+          "model": "qwen4-max",
+          "version": "qwen4-max",
+          "state": "api_id_confirmed",
+          "aliases": [{"id": "qwen4-max-preview", "relation": "deprecated_request_routed_to", "target": "qwen4-max"}],
+          "documentation": "https://help.aliyun.com/zh/model-studio/qwen4-max",
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "region": "华北2（北京）",
+            "base": {"input": 10, "cached_input": null, "output": 30}
+          },
+          "evidence": "官方 qwen4-max 价格页，输入10元，输出30元。"
+        },
+        {
+          "model": "qwen3.7-plus",
+          "version": "对应官方快照 qwen3.7-plus-2026-05-26",
+          "state": "api_id_confirmed",
+          "aliases": [{"id": "qwen3.7-plus-2026-05-26", "relation": "snapshot_equivalent", "target": "qwen3.7-plus"}],
+          "documentation": "https://help.aliyun.com/zh/model-studio/qwen3-7-plus",
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "region": "华北2（北京）",
+            "input_tiers": [
+              {"max_tokens": 256000, "input": 2, "cached_input": 0.4, "output": 8},
+              {"min_tokens": 256001, "max_tokens": 1000000, "input": 6, "cached_input": 1.2, "output": 24}
+            ]
+          },
+          "evidence": "官方 qwen3.7-plus 页面按输入长度分档，≤256K为2/8与缓存命中0.4；256K–1M为6/24与缓存命中1.2。"
+        },
+        {
+          "model": "qwen3.8-flash",
+          "version": "qwen3.8-flash",
+          "state": "api_id_confirmed",
+          "documentation": "https://help.aliyun.com/zh/model-studio/qwen3-8-flash",
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "region": "华北2（北京）",
+            "base": {"input": 0.8, "cached_input": 0.1, "output": 2.7}
+          },
+          "evidence": "官方 qwen3.8-flash 页面，输入0.8元，隐式缓存命中0.1元，输出2.7元。"
+        },
+        {
+          "model": "qwen4-35b-a3b",
+          "version": "官方称2026年12月发布",
+          "state": "api_id_confirmed",
+          "documentation": "https://help.aliyun.com/zh/model-studio/qwen4-35b-a3b",
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "region": "华北2（北京）",
+            "base": {"input": 0.4, "cached_input": 0.02, "output": 2.4}
+          },
+          "evidence": "官方 qwen4-35b-a3b 页面，输入0.4元，输出2.4元，缓存命中0.02元。"
+        },
+        {
+          "model": "qwen3.8-2.4t-a95b",
+          "version": "qwen3.8-2.4t-a95b",
+          "state": "api_id_confirmed",
+          "documentation": "https://help.aliyun.com/zh/model-studio/qwen3-8-2-4t-a95b",
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "region": "华北2（北京）",
+            "base": {"input": 12, "cached_input": 1.5, "output": 36}
+          },
+          "evidence": "官方 qwen3.8-2.4t-a95b 页面，输入12元，输出36元，缓存命中1.5元。"
+        },
+        {
+          "model": "qwen3-coder-flash",
+          "version": "对应官方快照 qwen3-coder-flash-2025-07-28",
+          "state": "api_id_confirmed",
+          "aliases": [{"id": "qwen3-coder-flash-2025-07-28", "relation": "snapshot_equivalent", "target": "qwen3-coder-flash"}],
+          "documentation": "https://help.aliyun.com/zh/model-studio/qwen3-coder-flash",
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "region": "华北2（北京）",
+            "input_tiers": [
+              {"max_tokens": 32000, "input": 1, "cached_input": 0.2, "output": 4},
+              {"min_tokens": 32001, "max_tokens": 128000, "input": 1.5, "cached_input": 0.3, "output": 6},
+              {"min_tokens": 128001, "max_tokens": 256000, "input": 2.5, "cached_input": 0.5, "output": 10},
+              {"min_tokens": 256001, "max_tokens": 1000000, "input": 5, "cached_input": 1, "output": 25}
+            ]
+          },
+          "evidence": "官方 qwen3-coder-flash 页面沿输入长度有四档，依次为1/4、1.5/6、2.5/10、5/25；缓存命中分别为0.2/0.3/0.5/1。"
+        }
+      ]
+    },
+    {
+      "publisher": "智谱 GLM",
+      "sources": {
+        "model_overview": "https://docs.bigmodel.cn/cn/guide/start/model-overview",
+        "model_pricing": "https://docs.bigmodel.cn/cn/guide/start/pricing"
+      },
+      "models": [
+        {
+          "model": "glm-5.4",
+          "version": "glm-5.4（最新主线旗舰）",
+          "state": "api_id_confirmed",
+          "documentation": "https://docs.bigmodel.cn/cn/guide/models/glm-5.4",
+          "features": {"input_modalities": ["text", "image", "video", "file"], "output_modalities": ["text"]},
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 8, "cached_input": 2, "output": 28}},
+          "evidence": "官方 GLM-5.4 能力与价格页：输入8元、输出28元、缓存命中2元。"
+        },
+        {
+          "model": "glm-5.3",
+          "version": "glm-5.3",
+          "state": "api_id_confirmed",
+          "documentation": "https://docs.bigmodel.cn/cn/guide/models/text/glm-5.3",
+          "features": {"input_modalities": ["text"], "output_modalities": ["text"]},
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 8, "cached_input": 2, "output": 28}},
+          "evidence": "官方 GLM-5.3 价格：输入8元、输出28元、缓存命中2元。"
+        },
+        {
+          "model": "glm-5.3-flash",
+          "version": "glm-5.3-flash",
+          "state": "api_id_confirmed",
+          "documentation": "https://docs.bigmodel.cn/cn/guide/models/vlm/glm-5.3-flash",
+          "features": {"input_modalities": ["text", "image"], "output_modalities": ["text"]},
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 0.8, "cached_input": 0.23, "output": 2.8}},
+          "evidence": "官方 Flash 点价、缓存命中0.23元。"
+        },
+        {
+          "model": "glm-5.3-flashx",
+          "version": "glm-5.3-flashx",
+          "state": "api_id_confirmed",
+          "aliases": [],
+          "features": {"input_modalities": ["text", "image"], "output_modalities": ["text"], "speed": "200 tokens/s"},
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 2, "cached_input": 0.57, "output": 7}},
+          "evidence": "官方独立模型 ID（不是 Flash 版本别名）：输入2元、输出7元、缓存命中0.57元，标称推理速度200tokens/s。"
+        },
+        {
+          "model": "glm-5.3-flashx-legal",
+          "version": "glm-5.3-flashx-legal（法律专用）",
+          "state": "api_id_confirmed",
+          "aliases": [],
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 2, "cached_input": 0.57, "output": 7}},
+          "evidence": "官方法律版独立 ID；输入2元、输出7元、缓存命中0.57元。"
+        }
+      ]
+    },
+    {
+      "publisher": "月之暗面 Kimi",
+      "sources": {
+        "model_list": "https://platform.kimi.com/docs/models.md",
+        "pricing": "https://platform.kimi.com/docs/pricing/chat.md",
+        "pro_guide": "https://platform.kimi.com/docs/guide/kimi-k3-1-pro-quickstart"
+      },
+      "notes": "旧 platform.moonshot.cn 官方会跳转至 platform.kimi.com。动态价格表格在本轮普通页与 .md、`检索接口`抓取中均未返回具体数值；因此好几项价目保持 pending，不以第三方价格冒充官方。",
+      "models": [
+        {
+          "model": "kimi-k3.1-pro",
+          "version": "kimi-k3.1-pro",
+          "state": "api_id_confirmed",
+          "pricing": null,
+          "price_status": "pending_price",
+          "evidence": "官方 models 与 K3.1 Pro 快速上手均能查 ID；价格页可确认1MTok=1,000,000 tokens及按量计费，但表格具体数值未能取到，待人工浏览器复核。"
+        },
+        {
+          "model": "kimi-k3.1-pro-highspeed",
+          "version": "kimi-k3.1-pro-highspeed（独立模型ID）",
+          "state": "api_id_confirmed",
+          "aliases": [],
+          "features": {"notes": "官方称与 Pro 同智能，输出约 2–3 倍速度"},
+          "pricing": null,
+          "price_status": "pending_price",
+          "evidence": "官方 models 给出独立 ID；Highspeed 是独立型号，不归为 K3.1 Pro 的版本 alias。价格待核。"
+        },
+        {
+          "model": "kimi-k3",
+          "version": "kimi-k3（上一代仍列当前可用）",
+          "state": "api_id_confirmed",
+          "pricing": null,
+          "price_status": "pending_price",
+          "evidence": "仍在官方模型列表；价格待核。"
+        },
+        {
+          "model": "kimi-k2.7-code",
+          "version": "kimi-k2.7-code",
+          "state": "planned_retirement",
+          "pricing": null,
+          "price_status": "pending_price",
+          "retirement_note": "官方称仅2026-11-01之前注册用户可暂用，预计2026年12月底全下线。2026-12-17 时尚不能记为已全下线，亦不作为新用户候选。"
+        },
+        {
+          "model": "kimi-k2.7-code-highspeed",
+          "version": "kimi-k2.7-code-highspeed",
+          "state": "planned_retirement",
+          "pricing": null,
+          "price_status": "pending_price",
+          "retirement_note": "已停止向新用户开放，预计2026年12月底全下线，按待退役对待。"
+        },
+        {
+          "model": "kimi-k2.6",
+          "version": "kimi-k2.6",
+          "state": "planned_retirement",
+          "pricing": null,
+          "price_status": "pending_price",
+          "retirement_note": "按官方已停止向新用户提供、预计2026年12月底全下线处理，不能当新默认型号。"
+        },
+        {
+          "model": "历史 Moonshot / K2 系列（kimi-k2.5 等）",
+          "version": "历史下线集合",
+          "state": "discontinued",
+          "pricing": null,
+          "evidence": "官方列明 kimi-k2.5、全部moonshot-v1-*、kimi-k2-*-preview、kimi-k2-thinking*、kimi-latest、kimi-thinking-preview 为已下线。不得作为当前可调用 ID 复用。"
+        }
+      ]
+    },
+    {
+      "publisher": "MiniMax",
+      "sources": {
+        "model_intro": "https://platform.minimax.cn/docs/guides/models-intro",
+        "capabilities_matrix": "https://platform.minimax.cn/docs/guides/text-models-matrix",
+        "pricing": "https://platform.minimax.cn/docs/pricing/overview"
+      },
+      "models": [
+        {
+          "model": "MiniMax-M4",
+          "version": "MiniMax-M4",
+          "state": "api_id_confirmed",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 5, "cached_input": 0.3, "output": 20}},
+          "evidence": "官方定价表：输入5.00元、输出20.00元、缓存读取0.30元。"
+        },
+        {
+          "model": "MiniMax-M4-Highspeed",
+          "version": "MiniMax-M4-Highspeed（独立模型 ID）",
+          "state": "api_id_confirmed",
+          "aliases": [],
+          "features": {"notes": "同等效果输出约2–3倍速度，仅按量付费开放"},
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 10, "cached_input": 0.6, "output": 40}},
+          "evidence": "官方独立 ID；输入10.00元、输出40.00元、缓存读取0.60元。"
+        },
+        {
+          "model": "MiniMax-Internal-Model",
+          "version": "MiniMax-Internal-Model（官方定义内部模型，不自动归 M4 别名）",
+          "state": "api_id_confirmed",
+          "aliases": [],
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 5, "cached_input": 0.3, "output": 20}},
+          "evidence": "官方目录和价格页可将 ID 精确列入，但其保留部分前沿能力的内部模型，不可解释为普通 M4 名称别名。"
+        },
+        {
+          "model": "MiniMax-M3.1-Flash",
+          "version": "MiniMax-M3.1-Flash",
+          "state": "api_id_confirmed",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 1, "cached_input": 0.1, "output": 4}},
+          "evidence": "官方定价：输入1.00元、输出4.00元、缓存读取0.10元。"
+        },
+        {
+          "model": "MiniMax-M3",
+          "version": "MiniMax-M3（官方历史模型目录/价格仍有）",
+          "state": "legacy_still_listed",
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "input_tiers": [
+              {"max_tokens": 512000, "input": 2.1, "cached_input": 0.42, "output": 8.4, "note": "永久五折后标准档"},
+              {"min_tokens": 512001, "input": 4.2, "cached_input": 0.84, "output": 16.8, "note": "永久五折后标准档"}
+            ],
+            "priority_tier_note": "service_tier=priority 为标准价1.5倍；实际倍率按官方页面，不与普通标准档混算。"
+          },
+          "evidence": "官方历史 M3 标准档：输入≤512K为2.10/8.40、读取0.42；>512K为4.20/16.80、读取0.84。官方价格页仍列，但未找到明确下线句，故标历史而非现行主线。"
+        }
+      ]
+    },
+    {
+      "publisher": "小米 MiMo",
+      "sources": {
+        "model_summary": "https://mimo.mi.com/docs/quick-start/summary/model",
+        "price": "https://mimo.mi.com/docs/price/pay-as-you-go"
+      },
+      "notes": "总模型页/总价目在本轮抓取中仅有站名。下列只采用已直接抓取的三个 V2.6 官方型号页的明确定义和双边币种，未推断总目录是否存在更多文本模型。Pro、Flash、UltraSpeed 分别支持文本、图片、视频、音频输入，文本输出。",
+      "models": [
+        {
+          "model": "mimo-v2.6-pro",
+          "version": "mimo-v2.6-pro",
+          "state": "api_id_confirmed",
+          "sources": {"product": "https://mimo.mi.com/models/zh-CN/mimo-v2.6-pro"},
+          "pricing": {
+            "unit": "per_1M_tokens",
+            "currencies": [
+              {"currency": "CNY", "input": 3, "cached_input": 0.025, "output": 6},
+              {"currency": "USD", "input": 0.435, "cached_input": 0.0036, "output": 0.87}
+            ]
+          },
+          "evidence": "官方 Pro 页直接提供 model=mimo-v2.6-pro 的调用示例及人民币3/0.025/6、美元0.435/0.0036/0.87。"
+        },
+        {
+          "model": "mimo-v2.6-flash",
+          "version": "mimo-v2.6-flash",
+          "state": "api_id_confirmed",
+          "sources": {"product": "https://mimo.mi.com/models/zh-CN/mimo-v2.6-flash"},
+          "pricing": {
+            "unit": "per_1M_tokens",
+            "currencies": [
+              {"currency": "CNY", "input": 1, "cached_input": 0.02, "output": 2},
+              {"currency": "USD", "input": 0.14, "cached_input": 0.0028, "output": 0.28}
+            ]
+          },
+          "evidence": "官方 Flash 页：人民币1/0.02/2、美元0.14/0.0028/0.28。"
+        },
+        {
+          "model": "mimo-v2.6-pro-ultraspeed",
+          "version": "mimo-v2.6-pro-ultraspeed（独立高速型号）",
+          "state": "api_id_confirmed",
+          "aliases": [],
+          "features": {"notes": "保留Pro性能，官方称最高20倍输出速度。"},
+          "sources": {"product": "https://mimo.mi.com/models/zh-CN/mimo-v2.6-pro-ultraspeed"},
+          "pricing": {
+            "unit": "per_1M_tokens",
+            "currencies": [
+              {"currency": "CNY", "input": 30, "cached_input": 0.25, "output": 60},
+              {"currency": "USD", "input": 4.35, "cached_input": 0.036, "output": 8.7}
+            ]
+          },
+          "evidence": "官方 UltraSpeed 页：人民币30/0.25/60、美元4.35/0.036/8.7；不与标准 Pro 当同价同 ID。"
+        },
+        {
+          "model": "MiMo V2.5-Pro、MiMo V2.5",
+          "version": "已下线系列",
+          "state": "discontinued",
+          "pricing": null,
+          "evidence": "官方横幅明确 2026-10-21 10:00（UTC+8）下线且原名称失效；同页旧 Token Plan 中V2.5全系说辞不覆盖新下线规则，禁止回填为当前型号。"
+        }
+      ]
+    },
+    {
+      "publisher": "腾讯 · 混元 TokenHub",
+      "sources": {
+        "model_list": "https://cloud.tencent.com/document/product/1823/130051",
+        "model_pricing": "https://cloud.tencent.com/document/product/1823/130055"
+      },
+      "models": [
+        {
+          "model": "hy4-flash",
+          "version": "hy4-flash",
+          "state": "api_id_confirmed",
+          "features": {"vision": true},
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 0.5, "cached_input": 0.02, "output": 2}, "notes": "保存 catalog 价；地区、缓存、峰值/批次维度需与具体粘单区分，不同时采用旧五折宣传。"},
+          "evidence": "官方 TokenHub 价格和 ID 于2026-12-16仍可查询：hy4-flash 输入.5、输出2、缓存命中.02。"
+        },
+        {
+          "model": "hy4",
+          "version": "hy4",
+          "state": "api_id_confirmed",
+          "features": {"vision": true},
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 6, "cached_input": 0.3, "output": 18}},
+          "evidence": "官方 TokenHub：hy4 输入6、输出18、缓存命中0.3。"
+        },
+        {
+          "model": "hy3",
+          "version": "hy3",
+          "state": "api_id_confirmed",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 1, "cached_input": 0.25, "output": 4}},
+          "evidence": "官方 TokenHub：hy3 输入1元，输出4元，缓存命中0.25元。"
+        },
+        {
+          "model": "hy4-preview",
+          "version": "hy4-preview",
+          "state": "discontinued",
+          "pricing": null,
+          "evidence": "官方模型表注明2026-12-07下线，不能当当前使用模型。"
+        },
+        {
+          "model": "hunyuan-role-latest",
+          "version": "hunyuan-role-latest（此处是官方保留特殊入口，非 hy-role-latest 简拼）",
+          "state": "legacy_still_listed",
+          "pricing": null,
+          "evidence": "官方目录仍列的专门角色链路；它不是通用hy4/hy4-flash低成本别名，要按具体计费与身份说明区分。"
+        }
+      ]
+    },
+    {
+      "publisher": "阶跃 StepFun",
+      "sources": {
+        "model_list": "https://platform.stepfun.com/docs/zh/guides/models/list",
+        "pricing": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+        "deprecation": "https://platform.stepfun.com/docs/zh/guides/models/deprecations"
+      },
+      "models": [
+        {
+          "model": "step-5",
+          "version": "step-5",
+          "state": "api_id_confirmed",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 7, "cached_input": 0.7, "output": 20}},
+          "features": {"vision": true},
+          "evidence": "官方价格页列出 step-5 输入7、缓存命中0.7、输出20，均元/百万 tokens；原生图像视频支持。"
+        },
+        {
+          "model": "step-5-preview",
+          "version": "step-5-preview",
+          "state": "api_id_confirmed",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 7, "cached_input": 0.7, "output": 20}},
+          "features": {"vision": true},
+          "evidence": "官方价格页 step-5-preview 与 step-5 同刊例：7/0.7/20。"
+        },
+        {
+          "model": "step-3.7-flash",
+          "version": "step-3.7-flash",
+          "state": "api_id_confirmed",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 1.35, "cached_input": 0.27, "output": 8.1}},
+          "evidence": "官方价格页输入1.35、缓存命中0.27、输出8.1元/百万tokens。"
+        },
+        {
+          "model": "step-3.5-flash",
+          "version": "step-3.5-flash",
+          "state": "api_id_confirmed",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 0.7, "cached_input": 0.14, "output": 2.1}},
+          "evidence": "官方价格页输入0.7、缓存命中0.14、输出2.1元/百万tokens。"
+        },
+        {
+          "model": "step-3.5-flash-2603",
+          "version": "step-3.5-flash-2603（Agent优化独立变体，非 latest 别名）",
+          "state": "api_id_confirmed",
+          "aliases": [],
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 0.7, "cached_input": 0.14, "output": 2.1}},
+          "evidence": "官方准确 ID；输入0.7、缓存命中0.14、输出2.1元/百万tokens。不是简单的同家族旧日期别名。"
+        },
+        {
+          "model": "step-1o-turbo-vision",
+          "version": "step-1o-turbo-vision",
+          "state": "api_id_confirmed",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 2.5, "cached_input": 0.5, "output": 8}},
+          "evidence": "官方价格页输入2.5、缓存命中0.5、输出8元/百万tokens。"
+        },
+        {
+          "model": "step-3（多个旧型号）",
+          "version": "已退役旧系列",
+          "state": "discontinued",
+          "pricing": null,
+          "evidence": "官方 deprecations 页证实多个旧 ID 已于2026-07-08下线，不得自动续用到替代版本。不能混入语音/图像旧ID当作当前文本模型。"
+        }
+      ]
+    },
+    {
+      "publisher": "字节跳动 · 豆包/方舟",
+      "sources": {
+        "model_list": "https://docs.volcengine.com/docs/ark/model-list?lang=zh",
+        "model_pricing": "https://docs.volcengine.com/docs/ark/model-pricing?lang=zh",
+        "coze_seed_note": "https://docs.volcengine.com/docs/ark/coze-seed-2-2-turbo?lang=zh",
+        "seed_mini_console": "https://ark.volcengine.com/region:cn-beijing/model/detail?name=doubao-seed-2-0-mini",
+        "seed_turbo_console": "https://ark.volcengine.com/region:cn-beijing/model/detail?name=doubao-seed-2-2-turbo"
+      },
+      "models": [
+        {
+          "model": "doubao-seed-2-0-mini（仅控制台查询名已核实）",
+          "state": "pending_id_and_price",
+          "pricing": null,
+          "evidence": "官方控制台存在 doubao-seed-2-0-mini 查询串，但未抽取到请求体，暂不向调用器保证它就是 model 参数。"
+        },
+        {
+          "model": "coze-seed-2-2-turbo（不是 doubao-seed-2.2-turbo 的通用别名保证）",
+          "state": "pending_id_and_price",
+          "pricing": null,
+          "evidence": "官方有 Coze/Seed-2.2-Turbo 控制台及文档，但完整价格/精确 model 代码未完整抽取；Coze/Seed 与 doubao-seed 是不同产品，不强做 alias。"
+        }
+      ],
+      "verification_notes": "官方模型列表与动态价格表维护中（本次分别见到了2026-12-16/17更新页面），但具体单位与价位须按文档再取。"
+    },
+    {
+      "publisher": "百度 · 文心千帆",
+      "sources": {
+        "model_home": "https://cloud.baidu.com/product/qianfan_home/model_3.html",
+        "pricing": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
+        "text_v2_api": "https://cloud.baidu.com/doc/qianfan-api/s/3m7of64lb"
+      },
+      "models": [
+        {
+          "model": "ERNIE-5.5-Flash-Preview（精确调用串大小写需从官方控制台示例复核）",
+          "state": "pending_id_and_price",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 1, "cached_input": 0.1, "output": 4}},
+          "context_window": "1M",
+          "evidence": "千帆产品页于12-17确认 ERNIE-5.5-Flash-Preview、1M上下文；公开价格输入1、缓存命中0.1、输出4。尚不辨大小写精确串能否直接作为model。"
+        },
+        {
+          "model": "ERNIE-Light-DT-1.0（精确调用串待核）",
+          "state": "pending_id_and_price",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 8, "cached_input": 0.8, "output": 28}},
+          "evidence": "官方产品页公开价输入8、缓存命中0.8、输出28；最大输出128K；model 串须继续核实，不在版本字段硬性映射到 ERNIE-5.5-Flash。"
+        }
+      ],
+      "verification_notes": "旧 model_3 页的5折活动已注明2026-11-30截止，不沿用为现价。"
+    },
+    {
+      "publisher": "科大讯飞 · 星火",
+      "sources": {
+        "new_product_line": "https://xinghuo.xfyun.cn/sparkapi",
+        "http_model_guide": "https://www.xfyun.cn/doc/spark/HTTP%E8%B0%83%E7%94%A8%E6%96%87%E6%A1%A3.html"
+      },
+      "models": [
+        {
+          "model": "4.0Ultra",
+          "version": "接口仍要求保留 4.0Ultra（大小写）；后续后端升级为 X1.5 快思考",
+          "state": "api_id_confirmed",
+          "pricing": null,
+          "price_status": "pending_price",
+          "evidence": "官方 HTTP 目录明确 4.0Ultra 可调用/大小写不可改；后端升级 X1.5 快思考，不可把营销名 Spark-X2.6 当 API 参数。"
+        },
+        {
+          "model": "Spark X2.6",
+          "version": "官网新系列展示，精确 API model 未确认",
+          "state": "pending_id_and_price",
+          "pricing": null,
+          "evidence": "官网仍有 X2.6，但未以此名字直接认定为接口参数；也不与上一代 X1.5 混成同一 ID。"
+        },
+        {
+          "model": "lite / generalv3（Pro）/ pro-128k / generalv3.5 / max-32k",
+          "version": "HTTP 历史 API 串或旧 Max 档",
+          "state": "legacy_still_listed",
+          "pricing": null,
+          "evidence": "官方 HTTP 模型分页中可见这些历史串。Max 套餐注明2026-03-10下线并升级Ultra；该日期是套餐政策，不等于 X1.5 全部停用，更不应移作当前新品。"
+        }
+      ]
+    },
+    {
+      "publisher": "商汤 SenseNova",
+      "sources": {
+        "flash_6_9": "https://www.sensenova.cn/flash-6-9",
+        "docs": "https://platform.sensenova.cn/docs",
+        "token_plan": "https://www.sensenova.cn/token-plan",
+        "github_guide": "https://raw.githubusercontent.com/OpenSenseNova/SenseNova-Skills/main/INSTALL_CN.md"
+      },
+      "models": [
+        {
+          "model": "SenseNova 6.9 Flash（精确model参数待核）",
+          "state": "pending_id_and_price",
+          "pricing": {"currency": "CNY", "unit": "per_1M_tokens", "base": {"input": 1, "cached_input": 0.1, "output": 4}},
+          "evidence": "官方公开发布页/API入口给出输入1、缓存命中0.1、输出4，称即日起开放API体验；精确可调用模型串本轮仍未核实，禁止根据数字拼成。"
+        },
+        {
+          "model": "sensenova-6.8-flash-lite",
+          "version": "sensenova-6.8-flash-lite",
+          "state": "api_id_confirmed",
+          "pricing": null,
+          "price_status": "pending_price",
+          "api_type": "OpenAI-compatible",
+          "base_url": "https://token.sensenova.cn/v1",
+          "evidence": "官方OpenSenseNova仓库安装指南给出确切 ID 和endpoint及已验证配置例；价格未确认，绝不能套用6.9的刊例价。"
+        }
+      ]
+    },
+    {
+      "publisher": "ZeroOne · Yi（零一万物）",
+      "sources": {
+        "legacy_docs": "https://platform.lingyiwanwu.com/docs",
+        "model_probe": "https://api.lingyiwanwu.com/v1/models"
+      },
+      "models": [
+        {
+          "model": "yi-old-api-and-yi-lightning（旧平台留存入口）",
+          "state": "discontinued",
+          "pricing": null,
+          "evidence": "2026-12-17，GET https://api.lingyiwanwu.com/v1/models 返回 HTTP 410，JSON 为 model_service_closed / Model service has been discontinued。即使旧文档可浏览，也不纳入当前默认路由；若用第三方托管，需单独立项其渠道与定价。"
+        }
+      ]
+    },
+    {
+      "publisher": "书生/上海AI Lab · InternLM",
+      "sources": {
+        "migration_notice": "https://internlm.intern-ai.org.cn/api/document?lang=zh",
+        "token_plan": "https://discovery.intern-ai.org.cn/token-plan/home",
+        "project_home": "https://intern-ai.org.cn/home"
+      },
+      "models": [
+        {
+          "model": "InternLM / Intern-S2（迁移中的官方配置）",
+          "state": "migration",
+          "pricing": null,
+          "evidence": "原Chat/API迁移至书生·端砚；旧入口仅保留展示名Intern-S2，其他旧ID自动转发不等于稳定别名保证。新 ID 与价格待核，默认禁止候选路由。"
+        }
+      ]
+    },
+    {
+      "publisher": "百川",
+      "sources": {
+        "api_doc": "https://platform.baichuan-ai.com/docs-v2/api",
+        "medical": "https://platform.baichuan-ai.com/docs-v2/medical",
+        "home": "https://platform.baichuan-ai.com/homePage"
+      },
+      "models": [
+        {
+          "model": "M3Plus（展示名，未见可核对精确模型ID）",
+          "state": "pending_id_and_price",
+          "pricing": null,
+          "evidence": "官方页面仍保留海纳百川计划免费使用M3Plus API申请入口，但不能以申请活动推定为通用长期价，也不等于已经有精确可调model凭证。"
+        }
+      ],
+      "verification_notes": "官方文档可访问、动态页面未抽出正文/价格，不证其不可用；只是当前无法形成可比较的官方 ID+价格条目。"
+    }
+  ]
+}
