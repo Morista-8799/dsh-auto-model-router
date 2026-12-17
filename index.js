@@ -26,6 +26,84 @@ const fs = process.getBuiltinModule?.('node:fs') || (await import('node:fs')).de
 const nodePath = process.getBuiltinModule?.('node:path') || (await import('node:path')).default
 const nodeOs = process.getBuiltinModule?.('node:os') || (await import('node:os')).default
 
+/** Canonical price catalogue cross-reference — loaded at module init time. */
+const CATALOG_PATH = nodePath.join(nodePath.dirname(new URL(import.meta.url).pathname), 'docs', 'official-model-catalog.json')
+let _catalogCache = null
+
+function buildCatalogMap() {
+  if (_catalogCache) return _catalogCache
+  try {
+    const raw = JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'))
+    const map = new Map()
+    for (const publisher of raw.publishers || []) {
+      for (const model of publisher.models || []) {
+        if (model.state !== 'api_id_confirmed') continue
+        const pricing = model.pricing
+        if (!pricing) continue
+        const primaryCurrency = pricing.currency || (pricing.currencies && pricing.currencies[0]?.currency) || 'CNY'
+        const isCny = primaryCurrency === 'CNY' || pricing.c?.toLowerCase?.() === 'cny'
+        let inputPrice = NaN, cachedPrice = NaN, outputPrice = NaN
+        if (pricing.base) {
+          inputPrice = pricing.base.input; cachedPrice = pricing.base.cached_input ?? null; outputPrice = pricing.base.output
+        } else if (pricing.input_tiers) {
+          let minInput = Infinity, minCached = Infinity, minOut = Infinity
+          for (const t of pricing.input_tiers) {
+            if (t.input < minInput) { minInput = t.input; minCached = t.cached_input ?? Infinity; minOut = t.output }
+          }
+          inputPrice = minInput; cachedPrice = minCached; outputPrice = minOut
+        } else if (pricing.periods) {
+          const offPeak = pricing.periods.off_peak || pricing.periods.peak
+          const peak = pricing.periods.peak || pricing.periods.off_peak
+          if (offPeak?.input < peak?.input) {
+            inputPrice = offPeak.input; cachedPrice = offPeak.cached_input ?? null; outputPrice = offPeak.output
+          } else {
+            inputPrice = peak.input; cachedPrice = peak.cached_input ?? null; outputPrice = peak.output
+          }
+        }
+        if (isNaN(inputPrice) || isNaN(outputPrice)) continue
+        if (cachedPrice == null) cachedPrice = inputPrice * 0.1
+        if (!isCny && pricing.currencies) {
+          const cnyEntry = pricing.currencies.find(c => c.currency === 'CNY')
+          if (cnyEntry) { inputPrice = cnyEntry.input; cachedPrice = cnyEntry.cached_input ?? inputPrice * 0.1; outputPrice = cnyEntry.output }
+        }
+        map.set(model.model.toLowerCase(), {
+          sourcePublisher: publisher.publisher,
+          cnyBase: { input: inputPrice, cached: cachedPrice, output: outputPrice },
+        })
+      }
+    }
+    _catalogCache = map
+    return map
+  } catch (e) {
+    console.warn('[catalog-price] Failed to load official price catalogue:', e.message)
+    return null
+  }
+}
+
+/**
+ * Look up a model's canonical CNY price against the official catalog, by ID
+ * alone — completely independent of provider name.
+ */
+function resolveByModelId(modelId) {
+  const map = buildCatalogMap()
+  if (!map) return null
+  const key = String(modelId).toLowerCase().trim()
+  if (!key) return null
+  const direct = map.get(key)
+  if (direct) return { ...direct.cnyBase, sourcePublisher: direct.sourcePublisher }
+  const cleanKey = key.replace(/^[\w\-]+\//, '')
+  if (cleanKey.length < 4) return null
+  const cleanMatch = map.get(cleanKey)
+  if (cleanMatch) return { ...cleanMatch.cnyBase, sourcePublisher: cleanMatch.sourcePublisher }
+  for (const [idx, info] of map.entries()) {
+    const cleanIdx = idx.replace(/^[\w\-]+\//, '')
+    if ((cleanKey.includes(cleanIdx) || cleanIdx.includes(cleanKey)) && cleanKey.length > 4) {
+      return { ...info.cnyBase, sourcePublisher: info.sourcePublisher }
+    }
+  }
+  return null
+}
+
 const SOURCE_KIND = 'dsh-auto-model-router'
 const TIMEOUT_CODE = 'AUTO_ROUTER_CLASSIFIER_TIMEOUT'
 const SELF_PROVIDER = 'auto-router'
@@ -264,14 +342,18 @@ function resolveModelInChannel(config, provider, spec, availableIds, options = u
       if (priced.length) return priced[0].id
     }
     if (ranked.length) return ranked[0].id
-    // Last resort: pick the CHEAPEST non-premium model using the bundled price
-    // table, so a channel without a real flash tier (e.g. zai has only flashx)
-    // doesn't silently route "cheap" work to a premium variant.
+    // Last resort: pick the CHEAPEST non-premium model using both the bundled
+    // price table and the official catalogue, so a channel without a real flash
+    // tier (e.g. zai has only flashx) doesn't silently route "cheap" work to a
+    // premium variant.
     if (effectivePool.length > 1) {
       const priced = effectivePool
-        .map(id => ({ id, p: lookupPrice(provider, id) }))
-        .filter(x => x.p)
-        .sort((a, b) => (a.p.i + a.p.o) - (b.p.i + b.p.o))
+        .map(id => {
+          const bundledP = lookupPrice(provider, id)
+          return bundledP || (resolveByModelId(id) ?? null)
+        })
+        .filter(x => x)
+        .sort((a, b) => (a.i + a.o) - (b.i + b.o))
       if (priced.length) return priced[0].id
     }
     return effectivePool[0] || ids[0]
@@ -479,7 +561,10 @@ function chooseChildRoute(allowedRoutes, config, targetProvider, tag, availableI
 /**
  * Resolve unit prices for a provider/model, normalized to CNY per 1M tokens.
  * Prefers a live cost-meter snapshot when available (maintainer opt-in), then
- * falls back to the bundled price table. Returns null when unknown.
+ * falls back to the bundled price table keyed by provider name. When that also
+ * fails (e.g. user-defined provider with no CSV entry), cross-reference the
+ * official price catalogue by model ID alone — completely independent of which
+ * channel serves it. Returns null when unknown.
  */
 function resolvePrice(config, provider, modelId, livePrices) {
   let entry = null
@@ -499,16 +584,30 @@ function resolvePrice(config, provider, modelId, livePrices) {
     }
   }
   if (!entry) {
-  // Some catalogs expose the newest DeepSeek through an unversioned alias.
-  // Fall back to the provider's own known 1214 price, never to another
-  // provider's prices or an arbitrary same-family price.
-  const bundled = lookupPrice(provider, modelId)
-    || (DEEPSEEK_FLASH_ALIASES.has(String(modelId).toLowerCase())
-      ? lookupPrice(provider, 'deepseek/deepseek-flash')
-      : null)
+    // Some catalogs expose the newest DeepSeek through an unversioned alias.
+    // Fall back to the provider's own known 1214 price, never to another
+    // provider's prices or an arbitrary same-family price.
+    const bundled = lookupPrice(provider, modelId)
+      || (DEEPSEEK_FLASH_ALIASES.has(String(modelId).toLowerCase())
+        ? lookupPrice(provider, 'deepseek/deepseek-flash')
+        : null)
     if (bundled) {
       const toCny = bundled.c === 'CNY' ? 1 : config.costEstimate.usdToCny
       entry = { input: bundled.i * toCny, output: bundled.o * toCny, live: false }
+    }
+  }
+  // Cross-reference canonical catalogue by model ID only, ignoring provider name.
+  // This lets channels whose provider labels don't appear in the CSV table still
+  // participate in cost-aware ranking.
+  if (!entry) {
+    const catalogEntry = resolveByModelId(modelId)
+    if (catalogEntry) {
+      entry = {
+        input: catalogEntry.input,
+        output: catalogEntry.output,
+        live: false,
+        source: 'official-catalog',
+      }
     }
   }
   if (!entry) return null

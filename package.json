@@ -26,7 +26,7 @@
     "provider-models-prices.csv",
     "cordis.patch.yml",
     "locale/*.json",
-    "docs",
+    "docs/",
     "icon.svg",
     "README.md"
   ],

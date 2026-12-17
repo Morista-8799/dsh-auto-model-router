@@ -2,7 +2,7 @@
   "schema_version": 1,
   "retrieved_on": "2026-12-17",
   "title": "国内 API 模型与官方价格目录（第一轮核实）",
-  "scope": "国内可通过 API 调用的对话、代码及多模态文本模型；不含纯绘图、视频、TTS、音乐专用产品。新版 ID 以官方模型调用文档中的 model 字段为准；控制台产品名只作辅助识别。",
+  "scope": "国内可通过 API 调用的对话、代码及多模态文本模型；不含纯绘图、视频、TTS、音乐专用产品。新版 ID 以官方调用文档中的 model 字段为准；控制台产品名只作辅助识别。",
   "verification": {
     "policy": "官方模型目录、官方模型文档、官方价格页的原文与小范围证据为唯一入库依据。官方域名重定向以 web_fetch 实际落地地址为准。检索未成功的内容继续留作待核，不以第三方汇总、模型自述或记忆填充。",
     "authenticated_calls": false,
@@ -52,7 +52,7 @@
               "off_peak": {"input": 1, "cached_input": 0.02, "output": 4},
               "peak": {"input": 2, "cached_input": 0.04, "output": 8}
             },
-            "peak_rule": "北京时间工作日（法定节假日除外）09:00–12:00、14:00–18:00；其它时间、周末及法定节假日为空闲。",
+            "peak_rule": "北京时间工作日（法定节假日除外）09:00–12:00、14:00–18:00；其余时间、周末及法定节假日为空闲。",
             "notes": "官方原句'模型名请使用 deepseek-flash'；旧 deepseek-v4-flash 与 vision-exp 仍可调用但对应模型已下线，实际按1214版本处理计费。"
           },
           "evidence": "官方《模型&价格》表：Flash 输入高/低峰为2/1，输出高/低峰为8/4，缓存输入高/低峰为0.04/0.02；Flash有图像理解。"
@@ -237,7 +237,7 @@
         "pricing": "https://platform.kimi.com/docs/pricing/chat.md",
         "pro_guide": "https://platform.kimi.com/docs/guide/kimi-k3-1-pro-quickstart"
       },
-      "notes": "旧 platform.moonshot.cn 官方会跳转至 platform.kimi.com。动态价格表格在本轮普通页与 .md、`检索接口`抓取中均未返回具体数值；因此好几项价目保持 pending，不以第三方价格冒充官方。",
+      "notes": "旧 platform.moonshot.cn 官方会跳转至 platform.kimi.com。动态价格表格在本轮普通页与 .md、检索接口抓取中均未返回具体数值；因此好几项价目保持 pending，不以第三方价格冒充官方。",
       "models": [
         {
           "model": "kimi-k3.1-pro",
@@ -252,7 +252,7 @@
           "version": "kimi-k3.1-pro-highspeed（独立模型ID）",
           "state": "api_id_confirmed",
           "aliases": [],
-          "features": {"notes": "官方称与 Pro 同智能，输出约 2–3 倍速度"},
+          "features": {"notes": "官方称与 Pro 同智能，输出约 2–3 倍 speed"},
           "pricing": null,
           "price_status": "pending_price",
           "evidence": "官方 models 给出独立 ID；Highspeed 是独立型号，不归为 K3.1 Pro 的版本 alias。价格待核。"
@@ -677,6 +677,121 @@
         }
       ],
       "verification_notes": "官方文档可访问、动态页面未抽出正文/价格，不证其不可用；只是当前无法形成可比较的官方 ID+价格条目。"
+    },
+    {
+      "publisher": "美团 · LongCat",
+      "sources": {
+        "api_docs": "https://longcat.chat/platform/docs/zh/api-docs",
+        "model_list": "https://longcat.chat/platform/docs/zh/api/models",
+        "chat_api": "https://longcat.chat/platform/docs/zh/api/chat",
+        "responses_api": "https://longcat.chat/platform/docs/zh/api/responses",
+        "anthropic_api": "https://longcat.chat/platform/docs/zh/api/messages",
+        "pricing_25": "https://longcat.chat/platform/docs/zh/pricing/longcat-2.5",
+        "pricing_20_legacy": "https://longcat.chat/platform/docs/zh/pricing/longcat-2.0",
+        "visual_vision": "https://longcat.chat/platform/docs/zh/image-video-understanding",
+        "change_log": "https://longcat.chat/platform/docs/zh/change-log",
+        "github_repo": "https://github.com/meituan-longcat/LongCat-2.0",
+        "meituan_blog": "https://tech.meituan.com/2026/11/02/Meituan-LongCat-2.5.html"
+      },
+      "base_urls": {
+        "openai_compat": "https://api.longcat.chat/openai/v1/",
+        "anthropic_compat": "https://api.longcat.chat/anthropic/v1/"
+      },
+      "notes": "本轮以长 cat 官方文档为准，不含纯图生/视频生成产品。所有 ID 及定价均以 longcat.chat platform 域名的官方内容为准，GitHub 仓库与官方博客仅作为辅助参照。",
+      "models": [
+        {
+          "model": "LongCat-2.5",
+          "version": "LongCat-2.5",
+          "state": "api_id_confirmed",
+          "documentation": "https://longcat.chat/platform/docs/zh/api-docs",
+          "features": {"input_modalities": ["text", "image", "video"], "output_modalities": ["text"], "notes": "原生多模态理解，非纯图生/视频生成"},
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "regions": ["国内"],
+            "base": {"input": 2, "cached_input": 0.04, "output": 8}
+          },
+          "currencies": [
+            {"currency": "USD", "input": 0.30, "cached_input": 0.006, "output": 1.20}
+          ],
+          "pricing_note": "官网标注限时折扣价，实际以结算为准。企业另有阶梯折扣另行计算。缓存存储为 Token 资源包场景下命中免费，按量计费缓存命中 ¥0.04/百万。",
+          "evidence": "[模型列表](https://longcat.chat/platform/docs/zh/api/models)响应示例唯一 id:\"LongCat-2.5\"；[Chat](https://longcat.chat/platform/docs/zh/api/chat)、[Responses](https://longcat.chat/platform/docs/zh/api/responses)、[Anthropic](https://longcat.chat/platform/docs/zh/api/messages)均明确写'目前支持 LongCat-2.5'并给出精确 model 调用示例。定价见[官方定价页](https://longcat.chat/platform/docs/zh/pricing/longcat-2.5)。"
+        },
+        {
+          "model": "LongCat-2.0",
+          "version": "LongCat-2.0",
+          "state": "legacy_still_listed",
+          "aliases": [],
+          "pricing": {
+            "currency": "CNY",
+            "unit": "per_1M_tokens",
+            "regions": ["国内"],
+            "base": {"input": 2, "cached_input": 0.04, "output": 8},
+            "note": "旧版价格页仍有历史痕迹，但现行模型目录与三类调用文档均未列此 ID"
+          },
+          "documentation": "https://longcat.chat/platform/docs/zh/pricing/longcat-2.0",
+          "github": "https://github.com/meituan-longcat/LongCat-2.0",
+          "evidence": "[更新日志](https://longcat.chat/platform/docs/zh/change-log)确认发布和上线计费日期；有旧定价页残留痕迹。但当前模型列表及 chat/responses/anthropic 三类调用文档只列 2.5，未找到可核实现行 model= 参数示例。不得当作当前主路线号使用。"
+        },
+        {
+          "model": "LongCat-2.0-Preview",
+          "version": "LongCat-2.0-Preview",
+          "state": "planned_retirement",
+          "pricing": null,
+          "retirement_note": "[更新日志](https://longcat.chat/platform/docs/zh/change-log)确认 2026-04-20 发布初始内测，5月29日限定每日两批名额；后续无正式公测发布，不能自动假定已全量开放。"
+        },
+        {
+          "model": "LongCat-2.5-Preview",
+          "version": "LongCat-2.5-Preview",
+          "state": "pending_id_and_price",
+          "pricing": null,
+          "evidence": "[更新日志](https://longcat.chat/platform/docs/zh/change-log)确认 2026-09-25 上线 Preview；但当前只列 GA LongCat-2.5 且无 Preview 自动重定向或别名声明，精确 API model 串及独立定价页均未核实。"
+        },
+        {
+          "model": "LongCat Flash 系列（已下线）",
+          "version": "LongCat-Flash-Chat / LongCat-Flash-Thinking / LongCat-Flash-Thinking-2601 / LongCat-Flash-Lite / LongCat-Flash-Omni-2603 / LongCat-Flash-Chat-2602-Exp",
+          "state": "discontinued",
+          "pricing": null,
+          "documentation": "https://longcat.chat/platform/docs/zh/change-log",
+          "evidence": "官方[更新日志](https://longcat.chat/platform/docs/zh/change-log)明确自2026-05-29起停止以上 6 个模型调用服务；其中 Chat/Thinking/Omni-2603 曾有明确 model=... 历史证据。Omni-2603 是视觉、语音、文本全模态交互（非单纯 TTS）。"
+        },
+        {
+          "model": "LongCat-Video / Avatar 开源系列",
+          "version": "LongCat-Video / LongCat-Avatar",
+          "state": "discontinued",
+          "pricing": null,
+          "type_exclusion": "纯视频生成：文生视频、图生视频、视频续写；Avatar 为音频驱动人物视频；均排除出文本模型价格目录。",
+          "documentation": "https://github.com/meituan-longcat/LongCat-Video",
+          "evidence": "[官方 GitHub 仓库](https://github.com/meituan-longcat/LongCat-Video)提供本地推理/权重下载；不在当前第一方 API 模型与定价目录内。"
+        }
+      ]
+    },
+    {
+      "publisher": "中国电信 · 天翼 AI 星辰",
+      "sources": {
+        "product_page": "https://www.teleai.com.cn/product/Xing4-1-Preview",
+        "model_overview": "https://www.teleai.com.cn/xcdmx",
+        "developer_console": "https://console.teleai.com.cn/model-service-web/system-management/activation-management?tab=semantic&action=purchase",
+        "experience_center": "https://console.teleai.com.cn/model-service-web/experience-center/large-language-model?modelCode=Xing4.1-Preview",
+        "modelscope": "https://www.modelscope.cn/models/XingChen-AGI/Xing4.1-Preview",
+        "tele_agent_product": "https://ta.teleai.com.cn/",
+        "cooperation_inquiry": "https://ai.teleagi.cn/cooperative"
+      },
+      "notes": "本轮通过 HTML 数据块提取到 Xing4.1-Preview 的详细产品信息，但电信星辰官方平台主要采用服务端渲染 + 动态组件加载方式；API 接口地址、精确 model 参数串（大小写）、公开定价表的独立页面均需从控制台体验中心/开发者后台进一步提取验证。暂将已有信息标作待核并记录可引用来源。",
+      "models": [
+        {
+          "model": "Xing4.1-Preview",
+          "version": "Xing4.1-Preview",
+          "state": "pending_id_and_price",
+          "pricing": null,
+          "price_status": "pending_price",
+          "context_window": "1M",
+          "parameters": "总参数 285B / 单次激活 17B（稀疏 MoE）",
+          "capabilities": ["深度思考与复杂推理", "代码生成", "数据分析", "智能体任务执行"],
+          "reasoning_capabilities": {"supports_depth_reasoning": true, "max_thinking_chain_length": "128K"},
+          "evidence": "[天翼AI开放平台 Xing4.1-Preview 详情页](https://www.teleai.com.cn/product/Xing4-1-Preview)确认可查到此产品型号、参数与上下文窗口等信息。ModelScope 魔搭社区亦有 XingChen-AGI/Xing4.1-Preview 仓库镜像。但 API 精确模型 ID 串（大小写）、公开定价 URL、计费单位（每百万 tokens 或千 tokens 输入/输出/缓存）尚未获取确切证据。"
+        }
+      ]
     }
   ]
 }
