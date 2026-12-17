@@ -557,5 +557,29 @@ for await (const _ of adapter.stream({
 })) { /* no exception means the captured LLM service is still used */ }
 assert.equal(llmAccesses, 1, 'LLM service is captured once at apply, never re-resolved on an inactive scope')
 
+const identityPrompt = forwardedOptions.find(o => typeof o.system === 'string'
+  && o.system.includes('Runtime facts for this request'))
+assert.ok(identityPrompt, 'routed main request gets runtime facts')
+assert.ok(identityPrompt.system.includes(`provider="${identityPrompt.provider}"`))
+assert.ok(identityPrompt.system.includes(`model=${JSON.stringify(identityPrompt.model)}`))
+assert.ok(identityPrompt.system.includes('host="DeepSeek Harness"'))
+assert.ok(identityPrompt.system.includes('我是{provider}提供的{model}模型，目前运行在 DeepSeek Harness 中。'))
+assert.ok(!/do not substitute|do not add any other company|do not call yourself DeepSeek/i.test(identityPrompt.system),
+  'identity prompt contains no negative brand-identity examples')
+
+// Direct Moonshot/provider options are NOT ours. The scoped pre-step must
+// leave both the decision and message list untouched and avoid the classifier.
+const directNext = async () => ({ kind: 'enter', messages: [], untouchedByPlugin: true })
+const classifierCountBeforeDirect = classifierCalls
+const directDecision = await capturedLlmPreStep({
+  modelSelection: { provider: 'tokenca', model: 'moonshotai/kimi-k3.1-pro' },
+  agent: serviceLifeAgent,
+  messages: [{ ...original, id: 'direct-moonshot-not-auto' }],
+  signal: new AbortController().signal,
+}, directNext)
+assert.equal(directDecision.untouchedByPlugin, true, 'direct route passes pre-step unchanged')
+assert.equal(directDecision.messages.length, 0, 'no identity text is injected into a direct route')
+assert.equal(classifierCalls, classifierCountBeforeDirect, 'direct routes do not invoke our classifier')
+
 console.log('PASS: real plugin apply; goal creation, phase-aware goal rounds, cached classification, and explicit child routes verified.')
 process.exitCode = 0

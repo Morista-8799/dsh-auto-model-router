@@ -1236,7 +1236,23 @@ export function apply(ctx, rawConfig) {
         // Identity fact: names the model ACTUALLY serving this request. Mirrors
         // dsh-agent-names (append runtime text, never rewrite persona); DSH's
         // fixed opener and {{model}} variable stay untouched.
-        const identityLine = `Runtime fact: the model actually serving this request is "${modelId}" on provider "${targetProvider}". If asked which model you are, identify yourself with that exact name (do not substitute a family name like "DeepSeek").`
+        // The three roles are different but compatible facts: the upstream
+        // provider, the actual model, and the host product. A negative example
+        // about a brand turns that host brand into another proposed identity
+        // instead of removing the ambiguity. Keep only facts plus a precise
+        // model-answer template, and never describe non-routed requests here.
+        let providerDisplayName = targetProvider
+        try {
+          providerDisplayName = llm.listProviders().find(p => p.id === targetProvider)?.name || targetProvider
+        } catch { /* An id is a valid provider name even without display metadata. */ }
+        const identityLine = [
+          'Runtime facts for this request:',
+          `provider=${JSON.stringify(targetProvider)} (${JSON.stringify(providerDisplayName)})`,
+          `model=${JSON.stringify(modelId)}`,
+          'host="DeepSeek Harness".',
+          'For identity questions in Chinese, use this exact sentence, replacing only the provider and model placeholders from these facts:',
+          '我是{provider}提供的{model}模型，目前运行在 DeepSeek Harness 中。',
+        ].join('\n')
         const realSystem = typeof options.system === 'string' && options.system.length
           ? `${options.system}\n\n${identityLine}`
           : identityLine

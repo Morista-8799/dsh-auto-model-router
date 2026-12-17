@@ -29,7 +29,7 @@
 ## 2. 已确认的设计决策清单（用户一路纠出来的，勿回退）
 
 1. **路径 1：注册虚拟 provider `auto-router`，显示为 "Auto"**；其"模型列表"= 其他已注册 provider 的显示名（如"腾讯云TokenHub"）。用户选 `Auto / 某provider` = 显式 opt-in，不选就完全无感。
-2. **真正改模型**：在 adapter `stream()` 里转发到真实 provider/model；不改 persona、不碰 `{model}` 变量（DSH 自己的 `systemPrompt.variable('model', ...)` 解析自真实请求头 → 身份如实**通过追加一行运行时事实**（`identityLine`）让模型被问"你是什么模型"时回答真实模型名，不碰固定 opener / persona 前缀。
+2. **真正改模型**：在 adapter `stream()` 里转发到真实 provider/model；不改 persona、不覆盖官方 `{model}` 变量。DSH `dsh-agent-loop/src/index.ts:221-222` 的 variable 来自当前 modelSelection/options，Auto 的 model 实际是 providerId，而不是最终真实 modelId；所以主请求附加 provider、真实 model、宿主 DeepSeek Harness 三元事实，以及固定中文回答格式"我是{provider}提供的{model}模型，目前运行在 DeepSeek Harness 中"。不把品牌名写成反例/负面身份；Direct 非 Auto 请求原样通过，不做这类身份注入。
 3. **每轮（每个 step）重新分类、动态切换**，不是开局选一次锁死。同一会话里"写工具"上旗舰、"改一行"落 flash。
 4. **分类器**：纯 LLM、temperature 0、只传当前轮文本（短指令带上文摘要）、输出严格 JSON、`maxOutputTokens` 默认 4096、`timeoutMs` 默认 20000。失败/超时/解析失败换同类候选；`onClassifyFailure: error` **严格模式**——分类失败直接报错，绝不静默降级到便宜模型（用户明确反对 fallback 掩盖问题）。
 5. **能力标签（domain × 特性），不是"简单用小模型、复杂用大杯**：`pickTag()` 优先级 = 特性 feature（drawing > image > realtime > cheap-batch > long-context）> domain 标签（coding fast/deep、reasoning、writing、tool、general）。**初衷原话："不同的大模型擅长的方向不同，所以不同的活交给不同的大模型干。"**
@@ -112,6 +112,7 @@
 | 23 | 同一用户请求在 agent 后续 step 里反复各派 2 个子 agent，累计扩增上下文并请烧钱 | 将"每步重新分类"误当作"每步都可重新编排"，没有 task idempotency guard | 一次性委派键为用户任务 id 加目标通道，**在 await 启动孩子之前**就预占；后续 step 即使仍给出同样 subtasks 也必须跳过；显式重试或换通道才允许新轮次。插件自动 goal 额外传入 `maxGoalRounds` 默认 8（原生官方默认 256），只限自建目标 |
 | 24 | 真实复杂任务过不了分类，JSON 输出为空，还重复撞失效上游 | 1024 tokens 全被 thinking 吞掉；分类失败原先不记黑名单，辅助调用也再撞死模型 | 分类预算默认 4096 / 20s；分类终态错误和异常按 isUnavailable 共同拉黑、影响下一步分类与辅助请求；保留严格 fail，不偷塞任意便宜模型做复杂任务 |
 | 25 | 真正执行仓库任务若干步后报 `cannot get required service "llm" in inactive context` | 每个后续 step 重新通过 `ctx.llm` 走 Cordis 上下文解析，可能命中失活 scope | apply 时固定捕获服务 `const llm = ctx.llm`，后续投递/分类/辅助调用都用该句柄；错误日志补 stack 和候选数；用"加载后再访问 ctx.llm 必抛"的 mock 验证 |
+| 26 | 模型回答身份时反复思考词与宿主品牌的关系；用户指出宿主与 Model 并不互相排斥 | 旧 identityLine 用 `do not substitute family name like DeepSeek` 作负面示例，既引入品牌名又未明确回答格式 | 改为 provider/displayName/model/host 三元事实 + 固定中文格式；不再写负面品牌身份示例。mock 已验证 REST Direct 请求完全绕过这层。原始非 Auto 出错的 header 与 persona 原文仍待指定 session 定位；不确定其根因前不再断言“DSH 与模型身份提示互相冲突” |
 
 ## 7. DSH API 硬约束清单（查证过的，勿假设）
 
