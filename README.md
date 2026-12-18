@@ -183,7 +183,7 @@ $DSH_HOME/auto-router/route-log.jsonl
 - **自定义价格**：按 **provider ID + 精确模型 ID** 分别填写输入价、输出价；支持 **CNY / USD**，单位为 **每百万 token**。只有 provider 与模型精确匹配的条目才会覆盖默认价格。大小写不敏感；模型比较时去掉最后一个 `/` 之前的前缀。兄弟型号或模糊子串不会匹配，不同 provider 之间绝不串价。
 - **作用范围**：这些覆盖只用于 Auto 路由的成本估算、候选排序和切换保护，不改变 provider 的真实账单，不创建 provider，也不选择新的渠道。
 - **汇率**：`USD` 按 `costEstimate.usdToCny` 折算为 CNY（默认 7.2）；这是技术配置项，需调整时可修改 cordis.patch.yml；不在前文内价格输入里混入汇率。
-- **配置形式**：页面保存 `mode` 和 volatile `customPrices[]`；不需重挂载现有路由资源。`customPrices[]` 的元素形如 `{ provider, model, currency, input, output }`，编辑、新增、待删除和待保存模式作为草稿，原子提交到 DSH 官方 Settings 服务；保存后的下一轮请求生效。草稿不完整或验证失败不会提交。多窗口同时编辑会检测到 revision 冲突，保留草稿并提供“载入已保存的值”。
+- **配置形式**：页面保存 `mode` 和 volatile `customPrices[]`；不需重挂载现有路由资源。`customPrices[]` 的元素形如 `{ provider, model, currency, input, output }`，编辑、新增、待删除和待保存模式作为草稿，原子提交到 DSH 官方 Settings 服务；保存后的下一轮请求生效。草稿不完整或验证失败不会提交；填写完整的新价格可以直接点保存，不需要先点“添加价格”。多窗口同时编辑会检测到 revision 冲突，保留草稿并提供“载入已保存的值”。
 - provider 和模型候选项来自 DSH 实时目录；目录读取失败时仍可手填未注册/未列出的原始 ID。价格覆盖这类自定义记录并不意味着该 provider 已经配置出可调用的渠道。
 
 例如：

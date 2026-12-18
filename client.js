@@ -190,7 +190,7 @@ window.__ModuleLoader__.load({
       hasDraft() {
         return this.mode !== this.savedMode || !same(this.rows, this.savedRows) || this.pending.length > 0 || this.draftEntered()
       }
-      dirty() { return this.mode !== this.savedMode || !same(this.rows, this.savedRows) || this.pending.length > 0 }
+      dirty() { return this.mode !== this.savedMode || !same(this.rows, this.savedRows) || this.pending.length > 0 || this.draftEntered() }
       draftEntered() { return Boolean(String(this.draft.provider).trim() || String(this.draft.model).trim() || String(this.draft.input).trim() || String(this.draft.output).trim()) }
       receive() {
         if (this.disposed) return
@@ -305,7 +305,7 @@ window.__ModuleLoader__.load({
       }
       project() {
         const s = this.form.getSnapshot()
-        const models = this.catalog.find(g => g.id === this.draft.provider)?.models ?? []
+        const models = this.catalog.find(g => g.id.toLowerCase() === this.draft.provider.toLowerCase())?.models ?? []
         return {
           available: s.status === 'ready', writable: s.writable, saving: this.saving, failed: this.failed,
           conflicted: this.conflicted, savedNotice: this.savedNotice, dirty: this.dirty(), invalid: this.invalid(),
@@ -422,11 +422,11 @@ window.__ModuleLoader__.load({
     function PriceRow({row,state,t,a,catalog}) {
       const {index,values,errors}=row
       const disabled=!state.writable||state.conflicted||state.saving
-      const supplied=catalog.find(group=>group.id===values.provider)
+      const supplied=catalog.find(group=>String(group.id).toLowerCase()===String(values.provider).toLowerCase())
       const inputDisable=disabled
       return h('div',{className:'amr-price-row',role:'group','aria-label':t('custom')+' '+values.provider+' / '+values.model},
         h('div',{className:'amr-price-title'},h('span',{},values.model),h('span',{className:'amr-tag'},t('custom'))),
-        supplied&&!supplied.models.some(m=>m.id===values.model)?h('p',{className:'amr-warning'},t('outside')):null,
+        supplied&&!supplied.models.some(m=>bareModel(m.id)===bareModel(values.model))?h('p',{className:'amr-warning'},t('outside')):null,
         h('div',{className:'amr-price-grid'},
           h('div',{className:'amr-field amr-currency'},h('label',{htmlFor:'amr-currency-'+index},t('currency')),h('select',{id:'amr-currency-'+index,value:values.currency,disabled,onChange:event=>a.changeEntry(index,'currency',event.target.value)},h('option',{value:'CNY'},'CNY · ¥'),h('option',{value:'USD'},'USD · $')),h('p',{},t('unit'))),
           ...['input','output'].map(key=>h('div',{className:'amr-field',key},h('label',{htmlFor:'amr-'+key+'-price-'+index},t(key)),h('input',{id:'amr-'+key+'-price-'+index,type:'text',maxLength:32,inputMode:'decimal',disabled:inputDisable,value:String(values[key]),'aria-invalid':errors[key]||undefined,'aria-label':t(key)+' '+values.provider+' / '+values.model,onChange:event=>a.changeEntry(index,key,event.target.value)}),h('p',{},t('unit')))),
@@ -437,14 +437,14 @@ window.__ModuleLoader__.load({
     }
     function ProviderSection({provider,rows,state,t,a}) {
       const disabled=state.saving||state.conflicted||!state.writable
-      const supplied=state.catalog.find(g=>g.id===provider)
+      const supplied=state.catalog.find(g=>g.id.toLowerCase()===provider.toLowerCase())
       return h('section',{className:'amr-provider-group','aria-label':provider},h('div',{className:'amr-price-title'},h('h4',{},supplied?.name || provider),supplied && supplied.name!==provider ? h('span',{className:'amr-provider-id'},supplied.id) : null),
         rows.map(row=>h(PriceRow,{key:row.index,row,state,t,a,catalog:state.catalog})),
       null,
       )
     }
     function PriceForm({state,t,a}) {
-      const d=state.draft,e=state.draftErrors,invalid = state.draftAttempted&&Object.values(e).some(Boolean),disabled=state.saving||state.conflicted||!state.writable
+      const d=state.draft,e=state.draftErrors,invalid = state.attempted&&Object.values(e).some(Boolean),disabled=state.saving||state.conflicted||!state.writable
       const providers=state.providers
       return h('div',{className:'amr-add-row'},
         h('div',{className:'amr-field'},h('label',{htmlFor:'amr-provider-id'},t('provider')),h('input',{id:'amr-provider-id',list:'amr-provider-options',type:'text',value:d.provider,disabled,maxLength:120,placeholder:t('provider'),onChange:event=>a.setProvider(event.target.value),'aria-invalid':state.attempted&&e.provider||undefined}),h('datalist',{id:'amr-provider-options'},providers.map(p=>h('option',{key:p.id,value:p.id},p.name))),h('p',{},t('providerHint'))),
@@ -478,7 +478,7 @@ window.__ModuleLoader__.load({
             !providers.length?h('p',{className:'amr-empty'},t('none')):null,
             providers.map(provider=>h(ProviderSection,{key:provider,provider,rows:s.rows.filter(r=>r.values.provider===provider),state:s,t,a})),
             s.pending.length?h('div',{className:'amr-warning'},h('p',{},t('pendingHint')),h('ul',{className:'amr-pending-list'},s.pending.map(row=>h('li',{key:row.index},h('span',{},row.model+' — '+t('pending')),h('button',{type:'button',className:'amr-link',disabled:s.saving,onClick:()=>a.restoreEntry(row.index)},t('restore')))))):null,
-            h(PriceForm,{state:{...s,draftAttempted:s.attempted},t, actions:a}),
+            h(PriceForm,{state:s,t,a}),
           ),
           h('div',{className:'amr-footer'},h('p',{},t('billingHint')),h('button',{type:'button',className:'amr-action',disabled:locked||!s.dirty||s.invalid,onClick:a.save},s.saving?t('saving'):t('save'))),
         ):null,
@@ -500,6 +500,7 @@ window.__ModuleLoader__.load({
       },
       dictionaries:{en,zh},
       SettingsController,
+      SettingsPage,
     }
   },
 })

@@ -178,7 +178,7 @@
 - **价格域**：`mode` 与 `customPrices` 为原生 `.volatile()` 字段。`bindLiveSettings()` 在每次选择/取价时读 `Volatile.get()`，不在启动时冻结。`resolvePrice()` **同 provider + 同裸模型 ID 的自定义价 > 实时计费 > 内置 CSV 表 > 官方目录**。不同的 provider 或兄弟型号不会串价；末位排序同样使用 resolvePrice；USD 用 `costEstimate.usdToCny` 折算。
 - **保存边界**：只写 mode 与 customPrices 两字段；新增价须完整才可保存。修改/移除是草稿；移除保存前可撤销；重试、重连不清草稿/已有价格；有待保存草稿且 Host revision 变化时锁住编辑并保留草稿，提供“载入已保存的值”。
 - **核对**：本机已读安装 DSH `0.3.0-rc.4` 的 settings、locale、renderer 与 models catalog API，真实 schemastery `.volatile()` 在 `tests/config-schema.mjs` 通过；另测模型事件 `llm/models-updated`，不为设置文档事件重读目录。
-- **已跑的测试**：`tests/orchestration-mock.mjs` 测价格覆盖/隔离、币种、动态 volatile、标准路由回归；`tests/orchestration-mock.mjs` 需用本机 Electron ASAR runtime（Node 普通安装看不到 app.asar 内的 schemastery）。`tests/client-settings.test.mjs` 通过真实 Client 工厂+带 revision 的模拟 configForm 测 Hook store、模式保存、价格保存/修改/USD、手动 provider、校验、移除/恢复、冲突和重连。**桌面当前窗口无可用画面，且本会话的 plugin_manager 请求未返回，未声称已安装、热重载或实际视觉验收**。
+- **已跑的测试**：`tests/orchestration-mock.mjs` 测价格覆盖/隔离、币种、动态 volatile、标准路由回归；`tests/orchestration-mock.mjs` 需用本机 Electron ASAR runtime（Node 普通安装看不到 app.asar 内的 schemastery）。`tests/client-settings.test.mjs` 通过真实 Client 工厂+带 revision 的模拟 configForm 测 Hook store、模式保存、价格保存/修改/USD、手动 provider、校验、移除/恢复、冲突和重连。`tests/client-render.test.mjs` 在真实工厂内运行实际 `SettingsPage` 及子组件函数，检查新增区、价格行、catalog、按钮、校验与失败后草稿；它补上了先前只检验状态对象而漏检 `<PriceForm>` props 命名不一致的缺口（传入 `actions` 却解构 `a`，让 ready 页面抛 TypeError）。**桌面当前窗口无可用画面，且本会话的 plugin_manager 请求未返回，未声称已安装、热重载或实际浏览器视觉验收；组件树回归不等于浏览器截图**。
 
 ## 10. 发布状态
 
