@@ -17,6 +17,89 @@ export const PRICE_TABLE = {
       "deepseek-v4-flash-vision-exp": { "i": 1, "o": 4, "c": "CNY" },
     }
   },
+  "stepfun": {
+    "name": "阶跃 StepFun",
+    "source": "https://platform.stepfun.com/docs/zh/guides/pricing/details.md",
+    "sourceDate": "2026-12-18",
+    "models": {
+      "step-5": { "i": 7, "o": 20, "c": "CNY", "d": "缓存命中0.70" },
+      "step-5-preview": { "i": 7, "o": 20, "c": "CNY", "d": "缓存命中0.70" },
+      "step-3.7-flash": { "i": 1.35, "o": 8.1, "c": "CNY", "d": "缓存命中0.27" },
+      "step-3.5-flash": { "i": 0.7, "o": 2.1, "c": "CNY", "d": "缓存命中0.14" },
+      "step-3.5-flash-2603": { "i": 0.7, "o": 2.1, "c": "CNY", "d": "缓存命中0.14" },
+      "step-1o-turbo-vision": { "i": 2.5, "o": 8, "c": "CNY", "d": "缓存命中0.5" },
+    }
+  },
+  "openai-official": {
+    "name": "OpenAI",
+    "source": "https://developers.openai.com/api/docs/pricing.md",
+    "sourceDate": "2026-12-18",
+    "models": {
+      "gpt-6.3-astra": { "i": 8, "o": 40, "c": "USD", "d": "cached0.40;长上下文16/60(>272K)" },
+      "gpt-6.2-sol": { "i": 2, "o": 10, "c": "USD", "d": "cached0.10" },
+      "gpt-6.1-terra": { "i": 1, "o": 5, "c": "USD", "d": "cached0.05" },
+      "gpt-6-luna": { "i": 0.1, "o": 0.5, "c": "USD", "d": "cached0.01" },
+      "gpt-6.2-astra": { "i": 8, "o": 40, "c": "USD", "d": "cached0.40" },
+      "gpt-6-astra": { "i": 10, "o": 50, "c": "USD", "d": "cached1.00" },
+      "gpt-6.1-sol": { "i": 2, "o": 10, "c": "USD", "d": "cached0.10" },
+      "gpt-6-sol": { "i": 2, "o": 10, "c": "USD", "d": "cached0.20" },
+      "gpt-5.6-sol": { "i": 5, "o": 30, "c": "USD", "d": "cached0.50" },
+      "gpt-5.6-terra": { "i": 2, "o": 12, "c": "USD", "d": "cached0.20" },
+      "gpt-5.6-luna": { "i": 0.2, "o": 1.2, "c": "USD", "d": "cached0.02" },
+      "gpt-5.5": { "i": 5, "o": 30, "c": "USD", "d": "<272K;cached0.50" },
+      "gpt-5.5-pro": { "i": 30, "o": 180, "c": "USD", "d": "<272K" },
+      "gpt-5.4": { "i": 2.5, "o": 15, "c": "USD", "d": "<272K;cached0.25" },
+      "gpt-5.4-pro": { "i": 30, "o": 180, "c": "USD", "d": "<272K" },
+      "gpt-5.4-mini": { "i": 0.75, "o": 4.5, "c": "USD", "d": "cached0.075" },
+      "gpt-5.4-nano": { "i": 0.2, "o": 1.25, "c": "USD", "d": "cached0.02" },
+      "gpt-5.2": { "i": 1.75, "o": 14, "c": "USD", "d": "cached0.175" },
+      "gpt-5.2-pro": { "i": 21, "o": 168, "c": "USD" },
+      "gpt-5.1": { "i": 1.25, "o": 10, "c": "USD", "d": "cached0.125" },
+      "gpt-4.1": { "i": 2, "o": 8, "c": "USD", "d": "cached0.50" },
+      "gpt-4.1-mini": { "i": 0.4, "o": 1.6, "c": "USD", "d": "cached0.10" },
+      "gpt-4o": { "i": 2.5, "o": 10, "c": "USD", "d": "cached1.25" },
+      "gpt-4o-mini": { "i": 0.15, "o": 0.6, "c": "USD", "d": "cached0.075" }
+    }
+  },
+  "anthropic-official": {
+    "name": "Anthropic Claude",
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing.md",
+    "sourceDate": "2026-12-18",
+    "models": {
+      "claude-fable-5-2": { "i": 8, "o": 40, "c": "USD" },
+      "claude-mythos-5-2": { "i": 8, "o": 40, "c": "USD" },
+      "claude-fable-5-1": { "i": 10, "o": 50, "c": "USD" },
+      "claude-mythos-5-1": { "i": 10, "o": 50, "c": "USD" },
+      "claude-fable-5": { "i": 10, "o": 50, "c": "USD" },
+      "claude-mythos-5": { "i": 10, "o": 50, "c": "USD" },
+      "claude-opus-5-5": { "i": 4, "o": 20, "c": "USD" },
+      "claude-opus-5": { "i": 5, "o": 25, "c": "USD" },
+      "claude-opus-4-8": { "i": 5, "o": 25, "c": "USD" },
+      "claude-opus-4-7": { "i": 5, "o": 25, "c": "USD" },
+      "claude-opus-4-6": { "i": 5, "o": 25, "c": "USD" },
+      "claude-opus-4-5": { "i": 5, "o": 25, "c": "USD" },
+      "claude-opus-4-1": { "i": 15, "o": 75, "c": "USD" },
+      "claude-opus-4": { "i": 15, "o": 75, "c": "USD" },
+      "claude-sonnet-5-5": { "i": 2, "o": 10, "c": "USD" },
+      "claude-sonnet-5": { "i": 2, "o": 10, "c": "USD" },
+      "claude-sonnet-4-6": { "i": 3, "o": 15, "c": "USD" },
+      "claude-sonnet-4-5": { "i": 3, "o": 15, "c": "USD" },
+      "claude-sonnet-4": { "i": 3, "o": 15, "c": "USD" },
+      "claude-haiku-5-5": { "i": 0.1, "o": 0.5, "c": "USD" },
+      "claude-haiku-4-5": { "i": 1, "o": 5, "c": "USD" }
+    }
+  },
+  "gemini-official": {
+    "name": "Google Gemini",
+    "source": "https://aistudio.google.com/docs/pricing.md",
+    "sourceDate": "2026-12-18",
+    "models": {
+      "gemini-4-carbon": { "i": 4, "o": 20, "c": "USD" },
+      "gemini-4-neon": { "i": 3, "o": 15, "c": "USD" },
+      "gemini-4-hydrogen": { "i": 1.5, "o": 7.5, "c": "USD" },
+      "gemini-3-flash-preview": { "i": 0.5, "o": 3, "c": "USD" }
+    }
+  },
   "tencent-cloud": {
     "name": "腾讯云TokenHub",
     "models": {
@@ -2683,14 +2766,12 @@ export const PRICE_TABLE = {
   },
   "kimi-official": {
     "name": "Kimi开放平台",
+    "source": "https://platform.kimi.com/docs/pricing/chat.md",
+    "sourceDate": "2026-12-18",
     "models": {
-      "kimi-k3.1-pro": {
-        "i": 2,
-        "o": 10,
-        "c": "USD",
-        "n": "Kimi K3.1 Pro",
-        "d": "标准模式;高速4/20;批量6折"
-      }
+      "kimi-k3.1-pro": { "i": 13, "o": 68, "c": "CNY", "d": "缓存命中1.30;写入5min 13;1h 26" },
+      "kimi-k3.1-pro-highspeed": { "i": 26, "o": 136, "c": "CNY", "d": "高速版;缓存命中1.30" },
+      "kimi-k3": { "i": 20, "o": 100, "c": "CNY", "d": "缓存命中2.00" },
     }
   }
 }
@@ -2755,6 +2836,10 @@ export function lookupPrice(provider, model) {
     alicloud: 'aliyun-bailian', bailian: 'aliyun-bailian', dashscope: 'aliyun-bailian',
     'tencent': 'tencent-cloud', tencentcloud: 'tencent-cloud',
     deepseek: 'deepseek-official',
+    openai: 'openai-official', anthropic: 'anthropic-official', claude: 'anthropic-official',
+    gemini: 'gemini-official', google: 'gemini-official',
+    kimi: 'kimi-official', moonshot: 'kimi-official',
+    stepfun: 'stepfun', step: 'stepfun',
   }
   const key = ALIASES[provider] || provider
   // Channels that resell another channel's catalog at the SAME list price. The

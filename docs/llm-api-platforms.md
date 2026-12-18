@@ -18,11 +18,15 @@
    每条在 `prices.js` 里带 `source` URL 与 `sourceDate`，可回溯。
 3. **宁可缺价，不用错价**：没有确凿来源的记为 `null`，插件会退化为保守行为。
 
-## 已经收录价格表的平台（26 家，1643 条）
+## 已经收录价格表的平台（30 家，1700 条）
 
 | 平台 | 类型 | 价格条数 | 取价方式 |
 |---|---|---|---|
 | **DeepSeek 开放平台** | 模型厂商 | 4 | 官方价目页（含峰谷/缓存价） |
+| **阶跃 StepFun** | 模型厂商 | 6 | `pricing/details.md` |
+| **OpenAI** | 海外模型厂商 | 24 | `developers.openai.com/api/docs/pricing.md` |
+| **Anthropic Claude** | 海外模型厂商 | 21 | `platform.claude.com/docs/.../pricing.md` |
+| **Google Gemini** | 海外模型厂商 | 4 | `aistudio.google.com/docs/pricing.md` |
 | **腾讯云 TokenHub** | 云厂商 MaaS | 27 | 官方价目页（`.md`） |
 | 腾讯云 Hy 通道（`hy4`） | 同源通道 | 3 | 继承 TokenHub 刊例价 |
 | **阿里云百炼** | 云厂商 MaaS | 9 | 官方文档 |
@@ -31,7 +35,7 @@
 | **智谱 GLM** | 模型厂商 | 9 | `docs.bigmodel.cn/.../pricing.md` |
 | **MiniMax 开放平台** | 模型厂商 | 5 | `minimaxi.com/pricing` |
 | **小米 MiMo** | 模型厂商 | 3 | `mimo.mi.com/docs/.../pay-as-you-go.md` |
-| **Kimi 开放平台** | 模型厂商 | 1 | 官方价目 |
+| **Kimi 开放平台** | 模型厂商 | 3 | 官方 DocTable（CNY） |
 | **PPIO 派欧云** | 推理平台 | 59 | 公开 API `/v3/openai/models` |
 | **七牛云 AI 推理** | 云厂商 MaaS | 13 | 官网模型广场 |
 | **硅基流动** | 推理平台 | 6 | 官方价目（部分） |
@@ -65,10 +69,8 @@
 | **无问芯穹 Infini** | `maas/v1/models` → 401 | 需鉴权；无公开价目 |
 | **Gitee AI / Moark** | `ai.gitee.com/api/v1/models` → 200（184 个） | 列表**不含价格字段** |
 | **SiliconFlow API** | `/v1/models` → 401 | 有价目但需渲染页面，仅录到 6 条 |
-| **月之暗面 Kimi** | `api.moonshot.cn/v1/models` → 401 | 官方价目 |
 | **智谱 Zhipu** | `open.bigmodel.cn/api/paas/v4/models` → 401 | 已入表 |
 | **MiniMax** | `api.minimaxi.com/v1/models` → 401 | 已入表 |
-| **阶跃 StepFun** | `api.stepfun.com/v1/models` → 401 | 价目见第一轮目录 |
 | **百川 Baichuan** | `api.baichuan-ai.com/v1/models` → 401 | 公开价目未核 |
 | **商汤 SenseNova** | `api.sensenova.cn/v1/llm/models` → 401 | 价目见第一轮目录（待核） |
 | **讯飞星火 Spark** | `spark-api-open.xf-yun.com/v1/models` → 401 | 价目见第一轮目录 |
@@ -86,9 +88,6 @@
 | **Hyperbolic** | `api.hyperbolic.xyz/v1/models` → 401 | 海外去中心化推理 |
 | **Nebius** | `api.studio.nebius.ai/v1/models` → 401 | 海外 GPU 云 |
 | **Cerebras** | `api.cerebras.ai/v1/models` → 403 | 海外芯片云 |
-| **OpenAI** | `api.openai.com/v1/models` → 401 | 海外模型厂商 |
-| **Anthropic** | `api.anthropic.com/v1/models` → 401 | 海外模型厂商 |
-| **Gemini (Google)** | `generativelanguage.googleapis.com/...` → 403 | 海外模型厂商 |
 | **xAI (Grok)** | `api.x.ai/v1/models` → 401 | 海外模型厂商 |
 | **Hugging Face Router** | `router.huggingface.co/v1/models` → 200（105 个） | 列表无价字段，推理网关 |
 | **Lambda Labs** | `api.lambdalabs.com/v1/models` → fetch failed | 海外 GPU 云 |
@@ -103,7 +102,7 @@
 
 ## 对插件的影响
 
-- 当前 `prices.js` 覆盖 **26 家、1643 条模型价格**（原为 18 家、270 条）。
+- 当前 `prices.js` 覆盖 **30 家、1700 条模型价格**（原为 18 家、270 条）。
 - `mode: price`（价格优先）在更多渠道上用真实报价做排序，而不是退回「列表第一个」。
 - 未覆盖的渠道价格返回 `null`，插件的成本感知逻辑**保守跳过**，不会用错数字选模型。
 - 每家带 `source` + `sourceDate`，可按 URL 复核。
@@ -122,4 +121,4 @@ node -e "fetch('https://router.requesty.ai/v1/models').then(r=>r.json()).then(j=
 - 国家超算互联网（SPA 商城）
 - 无问芯穹 Infini（需鉴权）
 - 302.AI / DMXAPI（需 Key 的模型接口）
-- 海外厂商（OpenAI/Anthropic/Gemini/xAI 等）仅确认端点存在，未录入官方价
+- xAI (Grok)/Groq/Mistral/Cohere/Perplexity 等海外厂商仅确认端点存在，未录入官方价
