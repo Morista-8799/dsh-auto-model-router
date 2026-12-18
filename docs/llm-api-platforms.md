@@ -18,7 +18,7 @@
    每条在 `prices.js` 里带 `source` URL 与 `sourceDate`，可回溯。
 3. **宁可缺价，不用错价**：没有确凿来源的记为 `null`，插件会退化为保守行为。
 
-## 已经收录价格表的平台（32 家，1722 条）
+## 已经收录价格表的平台（33 家，1774 条）
 
 | 平台 | 类型 | 价格条数 | 取价方式 |
 |---|---|---|---|
@@ -29,6 +29,7 @@
 | **Google Gemini** | 海外模型厂商 | 4 | `aistudio.google.com/docs/pricing.md` |
 | **xAI Grok** | 海外模型厂商 | 7 | `docs.grok.com/developers/pricing.md` |
 | **Mistral AI** | 海外模型厂商 | 15 | `docs.mistral.ai/llms/inference/pricing/llms.txt` |
+| **Perplexity Orchestrator** | 海外网关 | 52 | `docs.perplexity.ai/docs/orchestrator/models.md` |
 | **腾讯云 TokenHub** | 云厂商 MaaS | 27 | 官方价目页（`.md`） |
 | 腾讯云 Hy 通道（`hy4`） | 同源通道 | 3 | 继承 TokenHub 刊例价 |
 | **阿里云百炼** | 云厂商 MaaS | 9 | 官方文档 |
@@ -85,7 +86,6 @@
 | **Fireworks AI** | `api.fireworks.ai/inference/v1/models` → 401 | 已录 2 条 |
 | **Groq** | `api.groq.com/openai/v1/models` → 403（Cloudflare） | 海外高速推理 |
 | **Cohere** | `api.cohere.com/v1/models` → 401 | 海外模型厂商 |
-| **Perplexity** | `api.perplexity.ai/...` → 401 | 海外搜索增强 API |
 | **Hyperbolic** | `api.hyperbolic.xyz/v1/models` → 401 | 海外去中心化推理 |
 | **Nebius** | `api.studio.nebius.ai/v1/models` → 401 | 海外 GPU 云 |
 | **Cerebras** | `api.cerebras.ai/v1/models` → 403 | 海外芯片云 |
@@ -102,7 +102,7 @@
 
 ## 对插件的影响
 
-- 当前 `prices.js` 覆盖 **32 家、1722 条模型价格**（原为 18 家、270 条）。
+- 当前 `prices.js` 覆盖 **33 家、1774 条模型价格**（原为 18 家、270 条）。
 - `mode: price`（价格优先）在更多渠道上用真实报价做排序，而不是退回「列表第一个」。
 - 未覆盖的渠道价格返回 `null`，插件的成本感知逻辑**保守跳过**，不会用错数字选模型。
 - 每家带 `source` + `sourceDate`，可按 URL 复核。
@@ -121,4 +121,4 @@ node -e "fetch('https://router.requesty.ai/v1/models').then(r=>r.json()).then(j=
 - 国家超算互联网（SPA 商城）
 - 无问芯穹 Infini（需鉴权）
 - 302.AI / DMXAPI（需 Key 的模型接口）
-- Groq/Cohere/Perplexity 等海外厂商仅确认端点存在，未录入官方价
+- Groq/Cohere 等海外厂商仅确认端点存在，未录入官方价
