@@ -187,7 +187,7 @@ costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比�
 - 目标更贵：仅当难度确实高（4–5）才切（能力优先）。
 - 切换后有 `stickyTurns` 粘滞窗口，防止在两档之间来回横跳反复清缓存。
 
-价格来自插件内置的 `prices.js`（由 [`provider-models-prices.csv`](provider-models-prices.csv) 生成，160 行、17 个 provider：腾讯云 TokenHub / 智谱 / 小米 MiMo / 算桥 / 硅基流动 / 阿里云百炼 / 火山方舟 / **PPIO 派欧云** / **华为云 MaaS** / **七牛云** / OpenRouter / DeepInfra / Together / Fireworks / AIHubMix / Kimi 开放平台）。每条记录都带 `source` 与 `data_date`，来源是各厂商公开的定价文档，可回溯。**这是维护者资产，不暴露给用户配置**：模型更新或调价时，维护者改 CSV → 重新生成 prices.js → 发新版本，用户升级插件即可。若用户装了 `dsh-cost-meter`，`priceService: true` 时优先读它的实时价格（软依赖，未安装不影响）。
+价格来自插件内置的 `prices.js`（由 [`provider-models-prices.csv`](provider-models-prices.csv) 生成，165 行、18 个 provider：腾讯云 TokenHub / 智谱 / 小米 MiMo / MiniMax 开放平台 / 算桥 / 硅基流动 / 阿里云百炼 / 火山方舟 / PPIO 派欧云 / 华为云 MaaS / 七牛云 / OpenRouter / DeepInfra / Together / Fireworks / AIHubMix / Kimi 开放平台）。每条记录都带 `source` 与 `data_date`，来源是各厂商公开的定价文档，可回溯。**这是维护者资产，不暴露给用户配置**：模型更新或调价时，维护者改 CSV → 重新生成 prices.js → 发新版本，用户升级插件即可。若用户装了 `dsh-cost-meter`，`priceService: true` 时优先读它的实时价格（软依赖，未安装不影响）。
 
 ## 模型与价格依据
 
@@ -207,7 +207,9 @@ costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比�
 
 ## 版本
 
-插件版本 `0.3.1`。
+插件版本 `0.3.2`。
+
+**0.3.2**：补齐 9 个已配置通道里最后两个没有价表的：`minimax`（新增 MiniMax 开放平台表，M4 5/20、M4-Highspeed 10/40、M3.1-Flash 1/4，与 TokenHub 同价）与小米 MiMo（原先存的是 USD 二手来源，改为官方人民币 3/6、1/2，ultraspeed 30/60）。至此 profile 里 9 个 provider 全部有价可查。CSV 同步到 165 行。并行确认了若干平台的取价路线：MiniMax `minimaxi.com/pricing`、302.AI `doc.302.ai/llms.txt` 与 `/v1/models`（需 Key）均可机读；魔搭、国家超算、无问芯穹、百度千帆、DMXAPI 的价目只在需渲染的页面里，且无公开接口，故未收录，宁缺不错。
 
 **0.3.1**：修复价格匹配把**兄弟型号**的价格张冠李戴——旧的 `lookupPrice` 用双向 `startsWith` 模糊匹配，`minimax-m3` 借走了 `minimax-m3.1-flash` 的价（2.1→1）、`kimi-k3` 借走 `kimi-k3.1-pro`（20→13）、裸 `deepseek-v4.1-flash` 借走 `-economy`（1→0.8），成本比较据此算错，再据此挑错模型。现在只把**尾部带日期/编号的 SKU** 当作同一型号的版本（`priceFamilyKey()`），语义后缀一律视为不同型号。修复 profile 里真实 provider id 查不到价表——补 `alicloud`→`aliyun-bailian`、`silicon-flow`→`siliconflow`、`xiaomi`/`zai` 等别名，缺别名会让该通道所有成本判断静默失效；新增「同价通道」回退，`hy4` 是 TokenHub 另一条 baseURL、`tokenca` 转售同一批常规定价模型，缺 id 时按 TokenHub 刊例价查。价目按官方原文大幅补全：腾讯云 27 个型号全量（`minimax-m3` 2.1/8.4、`kimi-k3` 20/100、`kimi-k2.8-preview`、`mimo-v2.6-*` 等）、新增 PPIO 派欧云 59 条（含 `qwen4-max`、`glm-5.3` 系列）、华为云 MaaS 6 条、七牛云 13 条，OpenRouter 按实时接口重建 99 条（旧表里 1017 输入价 0.036 已过期为 0.1）。CSV 同步到 160 行并修正两处含逗号未加引号的字段。
 

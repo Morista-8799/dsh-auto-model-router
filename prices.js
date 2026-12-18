@@ -1129,22 +1129,36 @@ export const PRICE_TABLE = {
       }
     }
   },
+  "minimax": {
+    "name": "MiniMax 开放平台",
+    "source": "https://www.minimaxi.com/pricing",
+    "sourceDate": "2026-12-18",
+    "models": {
+      "minimax-m4": { "i": 5, "o": 20, "c": "CNY", "d": "缓存读取0.30" },
+      "minimax-m4-highspeed": { "i": 10, "o": 40, "c": "CNY", "d": "高速版;仅按量付费" },
+      "minimax-internal-model": { "i": 5, "o": 20, "c": "CNY" },
+      "minimax-m3.1-flash": { "i": 1, "o": 4, "c": "CNY", "d": "缓存读取0.10" },
+      "deepseek-flash": { "i": 1, "o": 4, "c": "CNY", "d": "三方模型;空闲时段价,高峰2/8" },
+    }
+  },
   "mimo-official": {
     "name": "小米MiMo",
+    "source": "https://mimo.mi.com/docs/en-US/price/pay-as-you-go.md",
+    "sourceDate": "2026-12-18",
     "models": {
       "mimo-v2.6-pro": {
-        "i": 0.435,
-        "o": 0.87,
-        "c": "USD",
+        "i": 3,
+        "o": 6,
+        "c": "CNY",
         "n": "MiMo-V2.6-Pro",
-        "d": "国内3/6元;异步批量5折"
+        "d": "官方人民币3/6;Batch API 半价1.5/3;缓存命中0.025"
       },
       "mimo-v2.6-flash": {
-        "i": 0.14,
-        "o": 0.28,
-        "c": "USD",
+        "i": 1,
+        "o": 2,
+        "c": "CNY",
         "n": "MiMo-V2.6-Flash",
-        "d": "国内1/2元"
+        "d": "官方人民币1/2;Batch 半价"
       },
       "mimo-v2.6-pro-ultraspeed": {
         "i": 4.35,

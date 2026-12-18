@@ -155,7 +155,12 @@ aihubmix,AIHubMix,https://aihubmix.com/v1,deepseek-v4.1-flash-1214,DeepSeek V4.1
 aihubmix,AIHubMix,https://aihubmix.com/v1,minimax-m4,MiniMax M4,0.88,3.41,USD,per_1M_tokens,,1M,https://aihubmix.com/models,2026-12-16
 aihubmix,AIHubMix,https://aihubmix.com/v1,glm-5.4,GLM 5.4,1.1765,4.1176,USD,per_1M_tokens,,1M,https://aihubmix.com/models,2026-12-16
 aihubmix,AIHubMix,https://aihubmix.com/v1,step-5,Step 5,1.08,3.0888,USD,per_1M_tokens,,1M,https://aihubmix.com/models,2026-12-16
-mimo-official,小米MiMo,,mimo-v2.6-pro,MiMo-V2.6-Pro,0.435,0.87,USD,per_1M_tokens,国内3/6元;异步批量5折,1M,https://www.datalearner.com/ai-models/pretrained-models/mimo-v2-6-pro,2026-12-16
-mimo-official,小米MiMo,,mimo-v2.6-flash,MiMo-V2.6-Flash,0.14,0.28,USD,per_1M_tokens,国内1/2元,1M,https://www.datalearner.com/ai-models/pretrained-models/mimo-v2-6-flash,2026-12-16
-mimo-official,小米MiMo,,mimo-v2.6-pro-ultraspeed,MiMo-V2.6-Pro-UltraSpeed,4.35,8.70,USD,per_1M_tokens,约标准档10倍价;官方称20x速度,1M,https://www.datalearner.com/ai-models/pretrained-models/mimo-v2-6-pro-ultraspeed,2026-12-16
+mimo-official,小米MiMo,https://api.xiaomimimo.com/v1,mimo-v2.6-pro,MiMo-V2.6-Pro,3,6,CNY,per_1M_tokens,官方人民币价;Batch半价1.5/3;缓存命中0.025,1M,https://mimo.mi.com/docs/en-US/price/pay-as-you-go.md,2026-12-18
+mimo-official,小米MiMo,https://api.xiaomimimo.com/v1,mimo-v2.6-flash,MiMo-V2.6-Flash,1,2,CNY,per_1M_tokens,官方人民币价;Batch半价,1M,https://mimo.mi.com/docs/en-US/price/pay-as-you-go.md,2026-12-18
+mimo-official,小米MiMo,https://api.xiaomimimo.com/v1,mimo-v2.6-pro-ultraspeed,MiMo-V2.6-Pro-UltraSpeed,30,60,CNY,per_1M_tokens,官方人民币价;约标准档10倍价;不支持Batch,1M,https://mimo.mi.com/docs/en-US/price/pay-as-you-go.md,2026-12-18
+minimax,MiniMax开放平台,https://api.minimaxi.com/v1,minimax-m4,MiniMax-M4,5,20,CNY,per_1M_tokens,缓存读取0.30,1M,https://www.minimaxi.com/pricing,2026-12-18
+minimax,MiniMax开放平台,https://api.minimaxi.com/v1,minimax-m4-highspeed,MiniMax-M4-Highspeed,10,40,CNY,per_1M_tokens,高速版;仅按量付费,1M,https://www.minimaxi.com/pricing,2026-12-18
+minimax,MiniMax开放平台,https://api.minimaxi.com/v1,minimax-internal-model,MiniMax-Internal-Model,5,20,CNY,per_1M_tokens,,1M,https://www.minimaxi.com/pricing,2026-12-18
+minimax,MiniMax开放平台,https://api.minimaxi.com/v1,minimax-m3.1-flash,MiniMax-M3.1-Flash,1,4,CNY,per_1M_tokens,缓存读取0.10,1M,https://www.minimaxi.com/pricing,2026-12-18
+minimax,MiniMax开放平台,https://api.minimaxi.com/v1,deepseek-flash,DeepSeek-Flash,1,4,CNY,per_1M_tokens,三方模型;空闲时段价高峰2/8,1M,https://www.minimaxi.com/pricing,2026-12-18
 kimi-official,Kimi开放平台,,kimi-k3.1-pro,Kimi K3.1 Pro,2,10,USD,per_1M_tokens,标准模式;高速4/20;批量6折,1M,https://platform.kimi.com/docs/pricing/chat,2026-12-15
