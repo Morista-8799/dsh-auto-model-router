@@ -18,10 +18,11 @@
    每条在 `prices.js` 里带 `source` URL 与 `sourceDate`，可回溯。
 3. **宁可缺价，不用错价**：没有确凿来源的记为 `null`，插件会退化为保守行为。
 
-## 已经收录价格表的平台（25 家，1639 条）
+## 已经收录价格表的平台（26 家，1643 条）
 
 | 平台 | 类型 | 价格条数 | 取价方式 |
 |---|---|---|---|
+| **DeepSeek 开放平台** | 模型厂商 | 4 | 官方价目页（含峰谷/缓存价） |
 | **腾讯云 TokenHub** | 云厂商 MaaS | 27 | 官方价目页（`.md`） |
 | 腾讯云 Hy 通道（`hy4`） | 同源通道 | 3 | 继承 TokenHub 刊例价 |
 | **阿里云百炼** | 云厂商 MaaS | 9 | 官方文档 |
@@ -64,7 +65,6 @@
 | **无问芯穹 Infini** | `maas/v1/models` → 401 | 需鉴权；无公开价目 |
 | **Gitee AI / Moark** | `ai.gitee.com/api/v1/models` → 200（184 个） | 列表**不含价格字段** |
 | **SiliconFlow API** | `/v1/models` → 401 | 有价目但需渲染页面，仅录到 6 条 |
-| **DeepSeek 官方** | `api.deepseek.com/v1/models` → 401 | 官方价目另见第一轮目录 |
 | **月之暗面 Kimi** | `api.moonshot.cn/v1/models` → 401 | 官方价目 |
 | **智谱 Zhipu** | `open.bigmodel.cn/api/paas/v4/models` → 401 | 已入表 |
 | **MiniMax** | `api.minimaxi.com/v1/models` → 401 | 已入表 |
@@ -103,7 +103,7 @@
 
 ## 对插件的影响
 
-- 当前 `prices.js` 覆盖 **25 家、1639 条模型价格**（原为 18 家、270 条）。
+- 当前 `prices.js` 覆盖 **26 家、1643 条模型价格**（原为 18 家、270 条）。
 - `mode: price`（价格优先）在更多渠道上用真实报价做排序，而不是退回「列表第一个」。
 - 未覆盖的渠道价格返回 `null`，插件的成本感知逻辑**保守跳过**，不会用错数字选模型。
 - 每家带 `source` + `sourceDate`，可按 URL 复核。

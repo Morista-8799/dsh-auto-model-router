@@ -6,6 +6,17 @@
  * in the source CSV. Unit: per 1M tokens. i=input, o=output, c=currency, n=display name, d=note.
  */
 export const PRICE_TABLE = {
+  "deepseek-official": {
+    "name": "DeepSeek 开放平台",
+    "source": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+    "sourceDate": "2026-12-18",
+    "models": {
+      "deepseek-flash": { "i": 1, "o": 4, "c": "CNY", "d": "空闲时段;高峰2/8;缓存命中0.02/0.04" },
+      "deepseek-v4-pro": { "i": 4.5, "o": 13.5, "c": "CNY", "d": "空闲时段;高峰9/27;缓存命中0.15/0.30" },
+      "deepseek-v4-flash": { "i": 1, "o": 4, "c": "CNY", "d": "legacy ID 转发到 V4.1-Flash-1214 计费" },
+      "deepseek-v4-flash-vision-exp": { "i": 1, "o": 4, "c": "CNY" },
+    }
+  },
   "tencent-cloud": {
     "name": "腾讯云TokenHub",
     "models": {
@@ -2743,6 +2754,7 @@ export function lookupPrice(provider, model) {
     'silicon-flow': 'siliconflow', silicon: 'siliconflow',
     alicloud: 'aliyun-bailian', bailian: 'aliyun-bailian', dashscope: 'aliyun-bailian',
     'tencent': 'tencent-cloud', tencentcloud: 'tencent-cloud',
+    deepseek: 'deepseek-official',
   }
   const key = ALIASES[provider] || provider
   // Channels that resell another channel's catalog at the SAME list price. The

@@ -1533,3 +1533,7 @@ deepinfra,DeepInfra,,Qwen/Qwen3-32B,Qwen/Qwen3-32B,0.08,0.28,USD,per_1M_tokens,,
 deepinfra,DeepInfra,,deepseek-ai/DeepSeek-V4-Pro,deepseek-ai/DeepSeek-V4-Pro,1.3,2.6,USD,per_1M_tokens,,,https://api.deepinfra.com/models/list,2026-12-18
 deepinfra,DeepInfra,,inclusionAI/Ling-3.0-flash,inclusionAI/Ling-3.0-flash,0.06,0.18,USD,per_1M_tokens,,,https://api.deepinfra.com/models/list,2026-12-18
 deepinfra,DeepInfra,,zai-org/GLM-4.7-Flash,zai-org/GLM-4.7-Flash,0.06,0.4,USD,per_1M_tokens,,,https://api.deepinfra.com/models/list,2026-12-18
+deepseek-official,DeepSeek 开放平台,https://api.deepseek.com,deepseek-flash,deepseek-flash,1,4,CNY,per_1M_tokens,空闲时段;高峰2/8;缓存命中0.02/0.04,,https://api-docs.deepseek.com/zh-cn/quick_start/pricing/,2026-12-18
+deepseek-official,DeepSeek 开放平台,https://api.deepseek.com,deepseek-v4-pro,deepseek-v4-pro,4.5,13.5,CNY,per_1M_tokens,空闲时段;高峰9/27;缓存命中0.15/0.30,,https://api-docs.deepseek.com/zh-cn/quick_start/pricing/,2026-12-18
+deepseek-official,DeepSeek 开放平台,https://api.deepseek.com,deepseek-v4-flash,deepseek-v4-flash,1,4,CNY,per_1M_tokens,legacy ID 转发到 V4.1-Flash-1214 计费,,https://api-docs.deepseek.com/zh-cn/quick_start/pricing/,2026-12-18
+deepseek-official,DeepSeek 开放平台,https://api.deepseek.com,deepseek-v4-flash-vision-exp,deepseek-v4-flash-vision-exp,1,4,CNY,per_1M_tokens,,,https://api-docs.deepseek.com/zh-cn/quick_start/pricing/,2026-12-18

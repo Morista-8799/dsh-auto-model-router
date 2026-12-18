@@ -187,7 +187,7 @@ costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比�
 - 目标更贵：仅当难度确实高（4–5）才切（能力优先）。
 - 切换后有 `stickyTurns` 粘滞窗口，防止在两档之间来回横跳反复清缓存。
 
-价格来自插件内置的 `prices.js`（由 [`provider-models-prices.csv`](provider-models-prices.csv) 生成，**1534 行、25 个 provider**）。完整清单与取价方式见 [`docs/llm-api-platforms.md`](docs/llm-api-platforms.md)：腾讯云 TokenHub / 智谱 / 小米 MiMo / MiniMax 开放平台 / 算桥 / 硅基流动 / 阿里云百炼 / 火山方舟 / PPIO 派欧云 / 华为云 MaaS / 七牛云 / OpenRouter / Requesty / DeepInfra / OhMyGPT / Novita / LLM7 / Venice AI / Chutes / SambaNova / Together / Fireworks / AIHubMix / Kimi 开放平台。每条记录都带 `source` 与 `data_date`，来源是各厂商公开的定价文档，可回溯。**这是维护者资产，不暴露给用户配置**：模型更新或调价时，维护者改 CSV → 重新生成 prices.js → 发新版本，用户升级插件即可。若用户装了 `dsh-cost-meter`，`priceService: true` 时优先读它的实时价格（软依赖，未安装不影响）。
+价格来自插件内置的 `prices.js`（由 [`provider-models-prices.csv`](provider-models-prices.csv) 生成，**1538 行、26 个 provider**）。完整清单与取价方式见 [`docs/llm-api-platforms.md`](docs/llm-api-platforms.md)：DeepSeek 官方 / 腾讯云 TokenHub / 智谱 / 小米 MiMo / MiniMax 开放平台 / 算桥 / 硅基流动 / 阿里云百炼 / 火山方舟 / PPIO 派欧云 / 华为云 MaaS / 七牛云 / OpenRouter / Requesty / DeepInfra / OhMyGPT / Novita / LLM7 / Venice AI / Chutes / SambaNova / Together / Fireworks / AIHubMix / Kimi 开放平台。每条记录都带 `source` 与 `data_date`，来源是各厂商公开的定价文档，可回溯。**这是维护者资产，不暴露给用户配置**：模型更新或调价时，维护者改 CSV → 重新生成 prices.js → 发新版本，用户升级插件即可。若用户装了 `dsh-cost-meter`，`priceService: true` 时优先读它的实时价格（软依赖，未安装不影响）。
 
 ## 模型与价格依据
 
@@ -209,7 +209,7 @@ costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比�
 
 插件版本 `0.3.3`。
 
-**0.3.3**：平台总览研究（见 [`docs/llm-api-platforms.md`](docs/llm-api-platforms.md)）：逐个探测各家 `/v1/models` 端点取证，新收录 **Requesty Router（815 条）、DeepInfra（238，按实时接口重建）、Venice AI（142）、LLM7.io（67）、Novita（45）、OhMyGPT（36）、Chutes（25）、SambaNova（4）** 共 8 家、1372 条报价，价目表从 18 家 / 270 条扩到 **25 家 / 1639 条**，CSV 同步到 1534 行。文档同时记录了 34 家「端点实测可调但价目抓不到」的平台（百度千帆/天翼云/魔搭/超算/无问芯穹/302.AI/DMXAPI/OpenAI/Anthropic/Gemini 等）与已确认关闭的（零一万物 Yi 410 `model_service_closed`）。修正 DeepInfra 计价单位（原始字段是美分/token，须 ×10000 折 USD/M，再乘 discount）。注：本轮未使用浏览器——headless Edge 被沙箱的 mojo IPC 拒绝（`Check failed: 拒绝访问 (0x5)`），改用直接 HTTP 探测拿到全部公开数据。
+**0.3.3**：平台总览研究（见 [`docs/llm-api-platforms.md`](docs/llm-api-platforms.md)）：逐个探测各家 `/v1/models` 端点取证，新收录 **Requesty Router（815 条）、DeepInfra（238，按实时接口重建）、Venice AI（142）、LLM7.io（67）、Novita（45）、OhMyGPT（36）、Chutes（25）、SambaNova（4）** 共 8 家、1372 条报价，价目表从 18 家 / 270 条扩到 **26 家 / 1643 条**（含 DeepSeek 官方峰谷价），CSV 同步到 1538 行。文档同时记录了 34 家「端点实测可调但价目抓不到」的平台（百度千帆/天翼云/魔搭/超算/无问芯穹/302.AI/DMXAPI/OpenAI/Anthropic/Gemini 等）与已确认关闭的（零一万物 Yi 410 `model_service_closed`）。修正 DeepInfra 计价单位（原始字段是美分/token，须 ×10000 折 USD/M，再乘 discount）。注：本轮未使用浏览器——headless Edge 被沙箱的 mojo IPC 拒绝（`Check failed: 拒绝访问 (0x5)`），改用直接 HTTP 探测拿到全部公开数据。
 
 **0.3.2**：补齐 9 个已配置通道里最后两个没有价表的：`minimax`（新增 MiniMax 开放平台表，M4 5/20、M4-Highspeed 10/40、M3.1-Flash 1/4，与 TokenHub 同价）与小米 MiMo（原先存的是 USD 二手来源，改为官方人民币 3/6、1/2，ultraspeed 30/60）。至此 profile 里 9 个 provider 全部有价可查。CSV 同步到 165 行。并行确认了若干平台的取价路线：MiniMax `minimaxi.com/pricing`、302.AI `doc.302.ai/llms.txt` 与 `/v1/models`（需 Key）均可机读；魔搭、国家超算、无问芯穹、百度千帆、DMXAPI 的价目只在需渲染的页面里，且无公开接口，故未收录，宁缺不错。
 
