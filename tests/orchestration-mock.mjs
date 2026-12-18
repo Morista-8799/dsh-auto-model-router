@@ -84,7 +84,7 @@ source = source.replaceAll(/^import ([\w$]+) from '([^']+)'$/gm,
 globalThis.__orchestratorMocks = mocks
 // Test-only imports of pure helpers, appended to the in-memory source rather
 // than leasing internal wrappers into the actual plugin package's API.
-source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags, isUnavailable as __testIsUnavailable, isExcludedModel as __testIsExcludedModel, normalizeModelId as __testNormalizeModelId, pickTag as __testPickTag, orderAttempts as __testOrderAttempts, isNonChat as __testIsNonChat, familyKey as __testFamilyKey, resolveConfig as __testResolveConfig }'
+source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags, isUnavailable as __testIsUnavailable, isExcludedModel as __testIsExcludedModel, normalizeModelId as __testNormalizeModelId, pickTag as __testPickTag, orderAttempts as __testOrderAttempts, isNonChat as __testIsNonChat, familyKey as __testFamilyKey, resolveConfig as __testResolveConfig, lookupPrice as __testLookupPrice }'
 let plugin
 try {
   plugin = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
@@ -811,5 +811,35 @@ assert.equal(plugin.__testResolveConfig({ mode: 'bogus' }).mode, 'efficiency', '
 assert.equal(plugin.__testFamilyKey('deepseek-v4.1-flash-1017'), 'deepseek-v4.1-flash')
 assert.equal(plugin.__testFamilyKey('deepseek-v4.1-flash-1214'), 'deepseek-v4.1-flash')
 assert.notEqual(plugin.__testFamilyKey('hy4'), plugin.__testFamilyKey('hy4-flash'), 'a sibling tier is not a version of the same model')
+
+// --- Regression: a model must never be billed at a SIBLING model's price ---
+const realPrices = await import('../prices.js')
+const realLookup = realPrices.lookupPrice
+// `lookupPrice` used to fuzzy-match with startsWith in both directions, so
+// `minimax-m3` borrowed `minimax-m3.1-flash`, `kimi-k3` borrowed
+// `kimi-k3.1-pro`, and bare `deepseek-v4.1-flash` borrowed the `-economy`
+// variant. Cost-aware routing then compared wrong numbers and picked wrong
+// models. Only a trailing dated SKU is a version of the same model.
+// Distinct prices for distinct models must survive the lookup.
+assert.equal(realLookup('tencent-cloud', 'minimax-m3').i, 2.1)
+assert.equal(realLookup('tencent-cloud', 'minimax-m3.1-flash').i, 1)
+assert.equal(realLookup('tencent-cloud', 'kimi-k3').i, 20)
+assert.equal(realLookup('tencent-cloud', 'kimi-k3.1-pro').i, 13)
+// A version sibling still resolves, so 1017-only catalogs keep working.
+assert.equal(realLookup('tencent-cloud', 'deepseek-v4.1-flash-1017').i, 1)
+assert.equal(realLookup('tencent-cloud', 'deepseek-v4.1-flash-1214').i, 1)
+
+// --- Regression: profile provider ids must resolve to their price table ---
+// The desktop profile uses `alicloud`, `silicon-flow`, `xiaomi`, `zai`, `hy4`,
+// `tokenca`. A missing alias returns null and silently disables every cost
+// decision on that channel.
+assert.ok(realLookup('alicloud', 'glm-5.4'), 'alicloud -> aliyun-bailian')
+assert.ok(realLookup('silicon-flow', 'zai-org/GLM-5.3'), 'silicon-flow -> siliconflow')
+assert.ok(realLookup('xiaomi', 'mimo-v2.6-pro'), 'xiaomi -> mimo-official')
+assert.ok(realLookup('zai', 'glm-5.4'), 'zai -> zhipu-official')
+// `hy4` is a second baseURL over TokenHub's own catalog: same list price.
+assert.equal(realLookup('hy4', 'glm-5.4').i, 8, 'hy4 inherits TokenHub list price')
+assert.equal(realLookup('hy4', 'kimi-k3.1-pro').o, 68)
+assert.equal(realLookup('tokenca', 'z-ai/glm-5.3').i, 8)
 console.log('PASS: real plugin apply; goal creation, phase-aware goal rounds, cached classification, and explicit child routes verified.')
 process.exitCode = 0

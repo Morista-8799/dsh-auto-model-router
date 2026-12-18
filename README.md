@@ -61,6 +61,7 @@ routes:                            # 显式覆盖（可选），大部分情况�
 | `routes[].use` | 能力标签（`@tag`）或具体模型 id |
 | `mode` | `efficiency`（默认，能力优先）\| `price`（价格优先）。两种模式都把简单任务派给便宜模型；差别只在**困难任务**由谁胜出 |
 | `costAware` / `costEstimate.*` / `priceService` | 成本感知切换（见下） |
+| `prices.js` 的 `source` / `sourceDate` | 每条价目的出处 URL 与采集日期，排障与复核用 |
 | `retryOnUnavailable` / `maxModelRetries` | 幽灵模型（provider 列出但已下线/无权限）失败时自动换模型重试（默认开，最多 3 次） |
 | `diagnostics` / `diagnosticsKeep` | 诊断日志开关（默认开）；写固定大小滚动日志，默认保留最近 500 条 |
 | `orchestration.{enabled,provider,minSubtasks,timeoutMs,useGoal,maxGoalRounds}` | 编排层（默认开）：混合任务生成 goal 或子任务；官方控制子 agent 数量；**同任务同通道只编排一次；自动 goal 默认最多 8 轮** |
@@ -186,7 +187,7 @@ costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比�
 - 目标更贵：仅当难度确实高（4–5）才切（能力优先）。
 - 切换后有 `stickyTurns` 粘滞窗口，防止在两档之间来回横跳反复清缓存。
 
-价格来自插件内置的 `prices.js`（由 [`provider-models-prices.csv`](provider-models-prices.csv) 生成，77 行、14 个 provider）。**这是维护者资产，不暴露给用户配置**：模型更新或调价时，维护者改 CSV → 重新生成 prices.js → 发新版本，用户升级插件即可。若用户装了 `dsh-cost-meter`，`priceService: true` 时优先读它的实时价格（软依赖，未安装不影响）。
+价格来自插件内置的 `prices.js`（由 [`provider-models-prices.csv`](provider-models-prices.csv) 生成，160 行、17 个 provider：腾讯云 TokenHub / 智谱 / 小米 MiMo / 算桥 / 硅基流动 / 阿里云百炼 / 火山方舟 / **PPIO 派欧云** / **华为云 MaaS** / **七牛云** / OpenRouter / DeepInfra / Together / Fireworks / AIHubMix / Kimi 开放平台）。每条记录都带 `source` 与 `data_date`，来源是各厂商公开的定价文档，可回溯。**这是维护者资产，不暴露给用户配置**：模型更新或调价时，维护者改 CSV → 重新生成 prices.js → 发新版本，用户升级插件即可。若用户装了 `dsh-cost-meter`，`priceService: true` 时优先读它的实时价格（软依赖，未安装不影响）。
 
 ## 模型与价格依据
 
@@ -206,7 +207,9 @@ costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比�
 
 ## 版本
 
-插件版本 `0.3.0`。
+插件版本 `0.3.1`。
+
+**0.3.1**：修复价格匹配把**兄弟型号**的价格张冠李戴——旧的 `lookupPrice` 用双向 `startsWith` 模糊匹配，`minimax-m3` 借走了 `minimax-m3.1-flash` 的价（2.1→1）、`kimi-k3` 借走 `kimi-k3.1-pro`（20→13）、裸 `deepseek-v4.1-flash` 借走 `-economy`（1→0.8），成本比较据此算错，再据此挑错模型。现在只把**尾部带日期/编号的 SKU** 当作同一型号的版本（`priceFamilyKey()`），语义后缀一律视为不同型号。修复 profile 里真实 provider id 查不到价表——补 `alicloud`→`aliyun-bailian`、`silicon-flow`→`siliconflow`、`xiaomi`/`zai` 等别名，缺别名会让该通道所有成本判断静默失效；新增「同价通道」回退，`hy4` 是 TokenHub 另一条 baseURL、`tokenca` 转售同一批常规定价模型，缺 id 时按 TokenHub 刊例价查。价目按官方原文大幅补全：腾讯云 27 个型号全量（`minimax-m3` 2.1/8.4、`kimi-k3` 20/100、`kimi-k2.8-preview`、`mimo-v2.6-*` 等）、新增 PPIO 派欧云 59 条（含 `qwen4-max`、`glm-5.3` 系列）、华为云 MaaS 6 条、七牛云 13 条，OpenRouter 按实时接口重建 99 条（旧表里 1017 输入价 0.036 已过期为 0.1）。CSV 同步到 160 行并修正两处含逗号未加引号的字段。
 
 **0.3.0**：新增 `mode` 开关——`efficiency`（默认，能力优先）/ `price`（价格优先）。两者都把简单任务派给便宜模型，差别只在困难任务：效率优先要最强的合适模型，价格优先要够用里最便宜的（glm-5.3 档 → hy4），且从不把已选模型升级成更贵的；价格优先对缓存重建更宽容（省 10% 就切）。价格优先会把模型家族展开到渠道**实际在售**的所有版本（本地实测：算桥 1017 ¥1.2/4.8 比 1214 ¥1.4/5.6 便宜），效率优先仍取最新版；`hy4` 与 `hy4-flash` 属不同档位，不会被当成同一模型互换（新增 `familyKey()`）。`extraction`/`cheap-batch` 在**两种模式**下都按价格排序——拷贝这类活没有质量可挑。修复末位兜底排序的价格单位混用（内置表 `{i,o}` 与官方目录 `{input,output}` 直接相加会得 NaN 并退化成「取列表第一个」）。`resolvePrice`/末位排序对缺省 `costEstimate` 做防御。价格表按本地实测更新算桥全系价目（新增 1017/1214 分版、minimax-m3.1-flash、qwen4-max、qwen3.8-flash）。
 

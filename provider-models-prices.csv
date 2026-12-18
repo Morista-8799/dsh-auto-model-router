@@ -1,4 +1,81 @@
 provider,provider_display,base_url,model_id,model_display,input_price,output_price,currency,unit,price_note,context_window,source,data_date
+ppio,PPIO 派欧云,https://api.ppio.com/openai,deepseek/deepseek-v4.1-flash-1214,deepseek/deepseek-v4.1-flash-1214,2,8,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,tencent/hy4-flash,tencent/hy4-flash,0.5,2,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,tencent/hy4,tencent/hy4,3,9,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,moonshotai/kimi-k3.1-pro-highspeed,moonshotai/kimi-k3.1-pro-highspeed,26,136,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,moonshotai/kimi-k3.1-pro,moonshotai/kimi-k3.1-pro,13,68,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.8-flash,qwen/qwen3.8-flash,0.8,2.7,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,minimax/minimax-m4-highspeed,minimax/minimax-m4-highspeed,10,40,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,minimax/minimax-m4,minimax/minimax-m4,5,20,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-5.4,zai-org/glm-5.4,8,28,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-5.3-flashX,zai-org/glm-5.3-flashX,2,7,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,minimax/minimax-m3.1-flash,minimax/minimax-m3.1-flash,1,4,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,deepseek/deepseek-v4.1-flash,deepseek/deepseek-v4.1-flash,2,8,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-5.3-flash,zai-org/glm-5.3-flash,0.8,2.8,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,deepseek/deepseek-v4-flash-vision-exp,deepseek/deepseek-v4-flash-vision-exp,3,9,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-5.3,zai-org/glm-5.3,8,28,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,deepseek/deepseek-v4-pro-0813,deepseek/deepseek-v4-pro-0813,9,27,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,deepseek/deepseek-v4-flash-0731,deepseek/deepseek-v4-flash-0731,3,9,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,moonshotai/kimi-k3,moonshotai/kimi-k3,20,100,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-5.2,zai-org/glm-5.2,8,28,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,moonshotai/kimi-k2.7-code,moonshotai/kimi-k2.7-code,6.5,27,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,minimax/minimax-m3,minimax/minimax-m3,4.2,16.8,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,deepseek/deepseek-v4-pro,deepseek/deepseek-v4-pro,9,27,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,xiaomimimo/mimo-v2.6-pro-ultraspeed,xiaomimimo/mimo-v2.6-pro-ultraspeed,30,60,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen4-35b-a3b,qwen/qwen4-35b-a3b,0.4,2.4,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,stepfun/step-5,stepfun/step-5,7,20,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3-vl-plus,qwen/qwen3-vl-plus,3.017,30.107,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen4-max,qwen/qwen4-max,10,30,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,inclusionai/ling-3.1-flash,inclusionai/ling-3.1-flash,2,6,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,stepfun/step-5-preview,stepfun/step-5-preview,7,20,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,xiaomimimo/mimo-v2.6-flash,xiaomimimo/mimo-v2.6-flash,1,2,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,xiaomimimo/mimo-v2.6-pro,xiaomimimo/mimo-v2.6-pro,3,6,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.8-27b,qwen/qwen3.8-27b,3,12,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.8-2.4t-a95b,qwen/qwen3.8-2.4t-a95b,12,36,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.8-max,qwen/qwen3.8-max,12,36,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.7-max,qwen/qwen3.7-max,12,36,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.6-27b,qwen/qwen3.6-27b,3,18,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,moonshotai/kimi-k2.6,moonshotai/kimi-k2.6,6.5,27,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-5.1,zai-org/glm-5.1,8,28,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,minimax/minimax-m2.7-highspeed,minimax/minimax-m2.7-highspeed,4.2,16.8,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,minimax/minimax-m2.7,minimax/minimax-m2.7,2.1,8.4,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.5-27b,qwen/qwen3.5-27b,1.8,14.4,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.5-122b-a10b,qwen/qwen3.5-122b-a10b,2,16,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.5-35b-a3b,qwen/qwen3.5-35b-a3b,1.6,12.8,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.5-397b-a17b,qwen/qwen3.5-397b-a17b,3,18,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,minimax/minimax-m2.5,minimax/minimax-m2.5,2.1,8.4,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-5,zai-org/glm-5,6,22,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,moonshotai/kimi-k2.5,moonshotai/kimi-k2.5,4,21,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-4.7-flash,zai-org/glm-4.7-flash,0.5,3,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-4.7,zai-org/glm-4.7,4,16,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/autoglm-phone-9b-multilingual,zai-org/autoglm-phone-9b-multilingual,0.25,1,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,moonshotai/kimi-k2-thinking,moonshotai/kimi-k2-thinking,4,16,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,qwen/qwen3.6-35b-a3b,qwen/qwen3.6-35b-a3b,1.8,10.8,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-4.6v,zai-org/glm-4.6v,2,6,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-4.6,zai-org/glm-4.6,4,16,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,moonshotai/kimi-k2-0905,moonshotai/kimi-k2-0905,4,16,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,moonshotai/kimi-k2-instruct,moonshotai/kimi-k2-instruct,4,16,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-4.5v,zai-org/glm-4.5v,4,12,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,ppio-4b,ppio-4b,0.2145,0.2145,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+ppio,PPIO 派欧云,https://api.ppio.com/openai,zai-org/glm-4.5-air,zai-org/glm-4.5-air,1.2,2,CNY,per_1M_tokens,,,https://api.ppio.com/v3/openai/models,2026-12-18
+huawei-maas,华为云MaaS,,openPangu-2.1-Pro,openPangu-2.1-Pro,0.8,3.2,CNY,per_1M_tokens,,,https://support.huaweicloud.com/price-maas/price-maas-0002.md,2026-12-18
+huawei-maas,华为云MaaS,,glm-5.4,GLM-5.4,8,28,CNY,per_1M_tokens,,,https://support.huaweicloud.com/price-maas/price-maas-0002.md,2026-12-18
+huawei-maas,华为云MaaS,,glm-5.3,GLM-5.3,8,28,CNY,per_1M_tokens,,,https://support.huaweicloud.com/price-maas/price-maas-0002.md,2026-12-18
+huawei-maas,华为云MaaS,,glm-5.2-arkts-spark,GLM-5.2-Arkts-Spark,9.6,33.6,CNY,per_1M_tokens,,,https://support.huaweicloud.com/price-maas/price-maas-0002.md,2026-12-18
+huawei-maas,华为云MaaS,,glm-5.2,GLM-5.2,8,28,CNY,per_1M_tokens,时段1(8:00-20:59);时段2为5.6/19.6,,https://support.huaweicloud.com/price-maas/price-maas-0002.md,2026-12-18
+huawei-maas,华为云MaaS,,deepseek-v4.1-flash-1017,DeepSeek-V4.1-Flash-1017,2,8,CNY,per_1M_tokens,时段1;时段2为1/4,,https://support.huaweicloud.com/price-maas/price-maas-0002.md,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,glm-5.4,GLM-5.4,8,28,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,glm-5.2,GLM-5.2,8,28,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,step-5,Step-5,7,20,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,minimax-m4,MiniMax-M4,5,20,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,minimax-m3,MiniMax-M3,2.1,8.4,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,kimi-k3,Kimi-K3,20,100,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,kimi-k2.7-code,Kimi-K2.7-Code,6.5,27,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,qwen3.8-max,Qwen3.8-Max,12,36,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,qwen3.7-max,Qwen3.7-Max,12,36,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,qwen3.7-plus,Qwen3.7-Plus,2,8,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,qwen3.6-plus,Qwen3.6-Plus,2,12,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
+qiniu-ai,七牛云AI推理,https://www.qiniu.com/ai/models,qwen3.5-plus,Qwen3.5-Plus,0.8,4.8,CNY,per_1M_tokens,,,https://www.qiniu.com/ai/models,2026-12-18
 tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,hy4-flash,Hy4 flash,0.5,2,CNY,per_1M_tokens,限时5折已于2026-11-30结束现为目录价,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
 tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,hy4,Hy4,6,18,CNY,per_1M_tokens,限时5折至2026-12-31,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
 tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,hy3,Hy3,1,4,CNY,per_1M_tokens,,256K,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
@@ -7,7 +84,7 @@ tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,hy-mt3-
 tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,deepseek-v4.1-flash-economy,DeepSeek V4.1 Flash 经济版,0.8,3.2,CNY,per_1M_tokens,空闲时段价高峰翻倍(1.6/6.4),1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
 tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,deepseek/deepseek-flash,DeepSeek-V4.1-Flash-1214 原厂直供,1,4,CNY,per_1M_tokens,空闲时段价高峰翻倍(2/8),1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
 tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,deepseek-v4.1-flash-1214,DeepSeek-V4.1-Flash-1214,1,4,CNY,per_1M_tokens,与deepseek/deepseek-flash同价同物(原厂直供)；空闲时段高峰翻倍(2/8),1M,https://cloud.tencent.com/document/product/1823/130051,2026-12-18
-tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,deepseek-v4.1-flash-1017,DeepSeek-V4.1-Flash-1017,1,4,CNY,per_1M_tokens,TokenHub仍稳定提供(官方渠道已下线,第三方渠道在售);与1214同价,1M,https://cloud.tencent.com/document/product/1823/130051,2026-12-18
+tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,deepseek-v4.1-flash-1017,DeepSeek-V4.1-Flash-1017,1,4,CNY,per_1M_tokens,"TokenHub仍稳定提供(官方渠道已下线,第三方渠道在售);与1214同价",1M,https://cloud.tencent.com/document/product/1823/130051,2026-12-18
 tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,glm-5.3,GLM-5.3,8,28,CNY,per_1M_tokens,,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
 tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,glm-5.3-flash,GLM-5.3-Flash,0.8,2.8,CNY,per_1M_tokens,,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
 tencent-cloud,腾讯云TokenHub,https://tokenhub.tencentmaas.com/plan/v3,glm-5.3-flashx,GLM-5.3-FlashX,2,7,CNY,per_1M_tokens,,1M,https://cloud.tencent.com/document/product/1823/130055,2026-12-15
@@ -34,7 +111,7 @@ siliconflow,硅基流动,https://api.siliconflow.cn/v1,zai-org/GLM-5.3,GLM-5.3,8
 siliconflow,硅基流动,https://api.siliconflow.cn/v1,zai-org/GLM-5.3-Flash,GLM-5.3-Flash,0.8,2.8,CNY,per_1M_tokens,,1M,https://www.siliconflow.cn/pricing,2026-12-15
 siliconflow,硅基流动,https://api.siliconflow.cn/v1,moonshotai/Kimi-K2.7-Code,Kimi-K2.7-Code,6.5,27,CNY,per_1M_tokens,非K3系,256K,https://www.siliconflow.cn/pricing,2026-12-15
 suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,deepseek-v4.1-flash-1214,DeepSeek-V4.1-Flash-1214,1.4,5.6,CNY,per_1M_tokens,折扣价(原价2/8);积分计价推测1积分≈1元未证实,1M,https://api.suanjiayun.com/modelList,2026-12-18deepseek-v4.1-flash-1214
-suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,deepseek-v4.1-flash-1017,DeepSeek-V4.1-Flash-1017,1.2,4.8,CNY,per_1M_tokens,折扣价(原价2/8);比1214便宜,原始版本仍在售,1M,https://api.suanjiayun.com/modelList,2026-12-18
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,deepseek-v4.1-flash-1017,DeepSeek-V4.1-Flash-1017,1.2,4.8,CNY,per_1M_tokens,"折扣价(原价2/8);比1214便宜,原始版本仍在售",1M,https://api.suanjiayun.com/modelList,2026-12-18
 suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,minimax-m3.1-flash,MiniMax-M3.1-Flash,0.5,2,CNY,per_1M_tokens,折扣价(原价1/4),1M,https://api.suanjiayun.com/modelList,2026-12-18
 suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,qwen4-max,Qwen4-Max,7,21,CNY,per_1M_tokens,折扣价(原价10/30),1M,https://api.suanjiayun.com/modelList,2026-12-18
 suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,qwen3.8-flash,Qwen3.8-Flash,0.44,1.485,CNY,per_1M_tokens,折扣价(原价0.8/2.7),1M,https://api.suanjiayun.com/modelList,2026-12-18
