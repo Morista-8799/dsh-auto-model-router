@@ -100,6 +100,42 @@ export const PRICE_TABLE = {
       "gemini-3-flash-preview": { "i": 0.5, "o": 3, "c": "USD" }
     }
   },
+  "xai-official": {
+    "name": "xAI Grok",
+    "source": "https://docs.grok.com/developers/pricing.md",
+    "sourceDate": "2026-12-18",
+    "models": {
+      "grok-4.7": { "i": 2, "o": 6, "c": "USD", "d": "<200k;长上下文档翻倍" },
+      "grok-4.6": { "i": 2, "o": 6, "c": "USD", "d": "<200k;长上下文档翻倍" },
+      "grok-4.5": { "i": 2, "o": 6, "c": "USD", "d": "<200k;长上下文档翻倍" },
+      "grok-4.3": { "i": 1.25, "o": 2.5, "c": "USD", "d": "<200k;长上下文档翻倍" },
+      "grok-4.20-multi-agent-0309": { "i": 1.25, "o": 2.5, "c": "USD", "d": "<200k;长上下文档翻倍" },
+      "grok-4.20-0309-reasoning": { "i": 1.25, "o": 2.5, "c": "USD", "d": "<200k;长上下文档翻倍" },
+      "grok-4.20-0309-non-reasoning": { "i": 1.25, "o": 2.5, "c": "USD", "d": "<200k;长上下文档翻倍" }
+    }
+  },
+  "mistral-official": {
+    "name": "Mistral AI",
+    "source": "https://docs.mistral.ai/llms/inference/pricing/llms.txt",
+    "sourceDate": "2026-12-18",
+    "models": {
+      "zai-glm-5-3-flash": { "i": 0.15, "o": 0.5, "c": "USD" },
+      "deepseek-v4-flash-1017": { "i": 0.3, "o": 1.2, "c": "USD" },
+      "zai-glm-5-3": { "i": 1.4, "o": 4.4, "c": "USD" },
+      "mistral-small-4-0-26-03": { "i": 0.15, "o": 0.6, "c": "USD" },
+      "mistral-large-4-0": { "i": 0.7, "o": 2.1, "c": "USD" },
+      "ministral-3-14b-25-12": { "i": 0.2, "o": 0.2, "c": "USD" },
+      "ministral-3-8b-25-12": { "i": 0.15, "o": 0.15, "c": "USD" },
+      "ministral-3-3b-25-12": { "i": 0.1, "o": 0.1, "c": "USD" },
+      "mistral-5-nano": { "i": 0.105, "o": 0.3, "c": "USD" },
+      "mistral-5-flash": { "i": 0.21, "o": 0.6, "c": "USD" },
+      "zai-glm-5-4": { "i": 1.4, "o": 4.4, "c": "USD" },
+      "mistral-7b": { "i": 0.25, "o": 0.25, "c": "USD" },
+      "magistral-small": { "i": 0.5, "o": 1.5, "c": "USD" },
+      "magistral-medium": { "i": 2, "o": 5, "c": "USD" },
+      "voxtral-small-25-07": { "i": 0.004, "o": 0.3, "c": "USD" }
+    }
+  },
   "tencent-cloud": {
     "name": "腾讯云TokenHub",
     "models": {
@@ -2840,6 +2876,8 @@ export function lookupPrice(provider, model) {
     gemini: 'gemini-official', google: 'gemini-official',
     kimi: 'kimi-official', moonshot: 'kimi-official',
     stepfun: 'stepfun', step: 'stepfun',
+    xai: 'xai-official', grok: 'xai-official',
+    mistral: 'mistral-official',
   }
   const key = ALIASES[provider] || provider
   // Channels that resell another channel's catalog at the SAME list price. The
