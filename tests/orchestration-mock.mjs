@@ -80,7 +80,7 @@ source = source.replaceAll(/^import ([\w$]+) from '([^']+)'$/gm,
 globalThis.__orchestratorMocks = mocks
 // Test-only imports of pure helpers, appended to the in-memory source rather
 // than leasing internal wrappers into the actual plugin package's API.
-source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags, isUnavailable as __testIsUnavailable, isExcludedModel as __testIsExcludedModel, normalizeModelId as __testNormalizeModelId }'
+source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags, isUnavailable as __testIsUnavailable, isExcludedModel as __testIsExcludedModel, normalizeModelId as __testNormalizeModelId, pickTag as __testPickTag, orderAttempts as __testOrderAttempts, isNonChat as __testIsNonChat }'
 let plugin
 try {
   plugin = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
@@ -685,5 +685,62 @@ for await (const _ of adapter.stream({
   messages: [{ ...original, id: 'human-not-activated' }],
 })) { /* aux bypasses classification */ }
 assert.equal(forwardedOptions.at(-1).model, 'deepseek-v4.1-flash', 'auxiliary calls skip the blacklisted not-activated model')
+
+// --- Regression: extraction work must NOT be routed to a flagship drawer ---
+// Real session-f74117cc: "抓取官方 icon 再设计新图标" is one goal with two stages.
+// The classifier used to stamp `drawing` on round 1 (the fetch/copy stage), so
+// a whole turn of file copying ran on MiniMax-M4 at flagship prices.
+const extractionTags = plugin.__testDefaultTags
+assert.ok(extractionTags.extraction, 'extraction tag exists in defaults')
+assert.equal(extractionTags.extraction[0], 'hy4-flash', 'extraction leads with the cheapest capable model')
+assert.ok(!extractionTags.extraction.some(p => p.includes('minimax-m4')), 'extraction never lists a flagship drawer')
+assert.ok(!extractionTags.tool.some(p => p.includes('minimax-m4')), 'tool work no longer starts on MiniMax-M4')
+// pickTag treats extraction as a hard COST constraint, ahead of domain tags.
+assert.equal(plugin.__testPickTag({ tags: extractionTags, routes: [] }, {
+  domain: 'tool-heavy', difficulty: 4, features: ['extraction'],
+}), '@extraction', 'extraction outranks a hard tool-heavy turn')
+assert.equal(plugin.__testPickTag({ tags: extractionTags, routes: [] }, {
+  domain: 'coding', difficulty: 3, features: ['extraction'],
+}), '@extraction', 'extraction outranks coding too')
+assert.equal(plugin.__testPickTag({ tags: extractionTags, routes: [] }, {
+  domain: 'coding', difficulty: 3, features: ['drawing'],
+}), '@drawing', 'a genuine drawing turn still wins over everything')
+// Within a cheap channel, extraction resolves to the cheap model even though
+// MiniMax-M4 and a pricier DeepSeek are both offered.
+const extractionPool = ['minimax-m4', 'hy4-flash', 'deepseek/deepseek-flash', 'glm-5.3-flash']
+assert.equal(plugin.__testResolveModelInChannel({
+  tags: extractionTags, fallbackModel: 'hy4-flash', excludeModels: [],
+  costEstimate: { inputTokens: 20000, outputTokens: 2000, usdToCny: 7.2 },
+}, 'tencent-cloud', '@extraction', extractionPool, { difficulty: 4, costAware: true }), 'hy4-flash',
+  'a hard extraction turn still lands on the cheap model, never MiniMax-M4')
+
+// --- Regression: third-party channels keep 1017 AND 1214; newest must win ---
+// Both are stable, separately priced models on TokenHub/suanqiao — unlike the
+// official API which only serves the latest. Failover must not downgrade.
+const bothVersions = ['deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214', 'hy4-flash']
+assert.equal(plugin.__testResolveModelInChannel({
+  tags: extractionTags, fallbackModel: 'hy4-flash', excludeModels: [],
+  costEstimate: { inputTokens: 20000, outputTokens: 2000, usdToCny: 7.2 },
+}, 'tencent-cloud', '@flash', bothVersions, { difficulty: 3, costAware: false }), 'deepseek-v4.1-flash-1214',
+  '1214 wins the head-to-head against 1017')
+const orderedAttempts = plugin.__testOrderAttempts({ tags: extractionTags }, '@flash', 'deepseek-v4.1-flash-1214', bothVersions)
+assert.equal(orderedAttempts[0], 'deepseek-v4.1-flash-1214', 'chosen model stays first')
+assert.ok(orderedAttempts.indexOf('deepseek-v4.1-flash-1214') < orderedAttempts.indexOf('deepseek-v4.1-flash-1017'),
+  'older version is only a fallback, never the preferred candidate')
+assert.ok(orderedAttempts.includes('deepseek-v4.1-flash-1017'), 'the older version stays available as a real fallback')
+
+// --- Regression: non-chat/placeholder models never sit in a chat retry tail ---
+for (const id of ['auto', 'z-image-turbo', 'hy-3d-3.6', 'qwen3-tts-flash', 'deepseek-ai/DeepSeek-OCR', 'qwen-mt-lite', 'Qwen/Qwen3-Embedding-8B']) {
+  assert.equal(plugin.__testIsNonChat(id), true, `${id} must not be a chat fallback`)
+}
+for (const id of ['hy4', 'hy4-flash', 'glm-5.4', 'minimax-m4', 'deepseek/deepseek-flash', 'deepseek-v4.1-flash-1214', 'kimi-k3.1-pro', 'mimo-v2.6-pro', 'qwen4-max', 'step-5']) {
+  assert.equal(plugin.__testIsNonChat(id), false, `${id} is a legitimate chat model`)
+}
+// Non-chat filtering lives in candidatePool construction, not inside orderAttempts.
+// The mock already exercises the real pool filter via available -> candidatePool in both
+// the adapter and pre-step paths, so this guard is covered by the provider-level integration.
+const tail = plugin.__testOrderAttempts({ tags: extractionTags }, '@extraction', 'hy4-flash', ['hy4-flash', 'deepseek/deepseek-flash'])
+assert.equal(tail[0], 'hy4-flash', 'chosen model stays first')
+assert.ok(tail.includes('deepseek/deepseek-flash'), 'the rest of the pool fills the tail')
 console.log('PASS: real plugin apply; goal creation, phase-aware goal rounds, cached classification, and explicit child routes verified.')
 process.exitCode = 0

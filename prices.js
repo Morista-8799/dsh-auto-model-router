@@ -1,6 +1,6 @@
 /**
  * dsh-auto-model-router — bundled price table (MAINTAINER ASSET).
- * Generated from provider-models-prices.csv on 2026-12-16.
+ * Generated from provider-models-prices.csv on 2026-12-18.
  * DO NOT edit by hand; update the CSV and regenerate. Prices are public list
  * prices from each provider's official pricing page; snapshot date per row is
  * in the source CSV. Unit: per 1M tokens. i=input, o=output, c=currency, n=display name, d=note.
@@ -56,6 +56,20 @@ export const PRICE_TABLE = {
         "c": "CNY",
         "n": "DeepSeek-V4.1-Flash-1214 原厂直供",
         "d": "空闲时段价高峰翻倍(2/8)"
+      },
+      "deepseek-v4.1-flash-1214": {
+        "i": 1,
+        "o": 4,
+        "c": "CNY",
+        "n": "DeepSeek-V4.1-Flash-1214",
+        "d": "与deepseek/deepseek-flash同价同物；空闲时段高峰翻倍(2/8)"
+      },
+      "deepseek-v4.1-flash-1017": {
+        "i": 1,
+        "o": 4,
+        "c": "CNY",
+        "n": "DeepSeek-V4.1-Flash-1017",
+        "d": "TokenHub仍稳定提供；官方渠道已下线但第三方渠道在售"
       },
       "glm-5.3": {
         "i": 8,

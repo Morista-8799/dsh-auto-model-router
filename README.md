@@ -68,7 +68,9 @@ routes:                            # 显式覆盖（可选），大部分情况�
 
 分类器的 `domain` 决定任务领域，`features` 标注硬需求。插件按以下优先级选标签：
 
-1. **特性标签优先**（硬约束）：`drawing`（画图/SVG）> `visual`（看图）> `realtime` > `cheap-batch` > `long-context`
+1. **特性标签优先**（硬约束）：`drawing`（画图/SVG）> `extraction`（抓取/拷贝/校验既有资产）> `visual`（看图）> `realtime` > `cheap-batch` > `long-context`
+
+   `drawing` 与 `extraction` 是最好区分反的一对：**新建图形**才是 `drawing`；**把既有图标/图片/数据集下载、复制、改名、校验**是 `extraction`，哪怕这些文件本身就是图标。分错这一对就会用旗舰画图模型去 `cp` 文件。
 2. **领域标签**：`coding`（按难度分 `coding-fast`/`coding-deep`）、`reasoning`、`writing`、`tool`、`general`
 3. 显式 `routes` 规则可覆盖以上自动选择
 
@@ -82,6 +84,7 @@ routes:                            # 显式覆盖（可选），大部分情况�
 标签用 `@name` 时，插件先 `ctx.llm.listModels(所选通道)` 读出该通道**实际提供**的模型，再按标签的模式列表选第一个匹配的（**版本感知**：1214 > 1017）：
 
 - **silicon-flow 没有 hy4-flash** → `coding-fast` 解析到 `deepseek-ai/DeepSeek-V4.1-Flash`
+- **第三方渠道同时供应 1017 与 1214**（TokenHub/算桥等，两者都稳定在售、价可能不同）→ 同一 tag 模式内按版本降序选 1214；1017 仍保留为回退候选，只是不抢首选。官方 API 只卖最新版，所以这条只在多渠道场景可见。
 - **xiaomi 只有 MiMo 系** → `visual`/`drawing` → `mimo-v2.6-pro`，`coding-fast` → `mimo-v2.6-flash`
 - 写死的具体 id 若不在该通道，也会回退到 flash 标签，不再报 "no configured model"。
 - 分类器同理：候选都不在所选通道时，追加该通道的 flash 模型兜底。
@@ -184,7 +187,9 @@ $DSH_HOME/auto-router/route-log.jsonl
 
 ## 版本
 
-插件版本 `0.2.7`。
+插件版本 `0.2.8`。
+
+**0.2.8**：新增 `extraction` 特征与标签：抓取/下载/拷贝/改名/校验**既有**资产是硬性省钱需求，不再被误判成 `drawing` 丢给 MiniMax-M4（真实案例 session-f74117cc：给整个「抓图标→重画图标」goal 的第一轮贴了 `drawing`，一整轮文件拷贝跑在旗舰价上）。分类器 prompt 双向加固：`generative=false` 明确涵盖抽取类动作，并要求 goal 跨阶段任务**只按第一轮**能力分类，后续画图需求不提前注入。`@tool` 重排为便宜快优先（`hy4-flash` 首位，MiniMax-M4 移出工具档）。回退链抽成纯函数 `orderAttempts()` 并改为版本感知：同一 tag 模式内按版本降序，第三方渠道同时稳定供应 1017/1214 时不会选到旧版（两者仍互为回退）。自动兜底链排除非聊天模型（`auto` 占位、TTS/ASR/OCR/嵌入/重排/3D/翻译类），一次失败不会落到答不了话的模型上。`prices.js` / CSV 补 1017、1214 的版本化定价条目。
 
 **0.2.7**：修复 alicloud DashScope 400「The product is not activated」(产品未开通) 不回退——`isUnavailable()` 的 400 分支补认 `not activated`/`not enabled` 等措辞，命中即拉黑并换下一个候选模型重试（不再把 400 原样透传给用户）；`excludeModels` 改为与标签选择一致的「大小写不敏感 + 去 provider 前缀子串」匹配（`normalizeModelId`/`isExcludedModel`），杜绝「带前缀的大小写变体（如 `ZHIPU/GLM-5.3-Flash`）被选中、却挡不住配置里的 `glm-5.3-flash` 排除项」。`isUnavailable` 提到模块顶层便于单测。mock 新增 alicloud 400 单测与端到端回退验证。
 

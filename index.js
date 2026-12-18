@@ -110,7 +110,7 @@ const SELF_PROVIDER = 'auto-router'
 
 const DOMAINS = ['coding', 'reasoning', 'writing', 'general', 'tool-heavy']
 const EFFORTS = ['low', 'high', 'max']
-const FEATURES = ['image', 'drawing', 'long-context', 'realtime', 'cheap']
+const FEATURES = ['image', 'drawing', 'extraction', 'long-context', 'realtime', 'cheap']
 
 /**
  * Capability tags — the heart of "different jobs -> different models".
@@ -129,7 +129,13 @@ const DEFAULT_TAGS = {
   // candidates, instead of paying for the strongest model on every request.
   'reasoning-value': ['deepseek-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'glm-5.3-flash', 'mimo-v2.6-pro', 'hy4', 'minimax-m4'],
   'writing-value': ['deepseek-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'hy4', 'minimax-m4'],
-  'tool': ['glm-5.3-flash', 'mimo-v2.6-pro', 'deepseek-v4.1-flash', 'hy4'],
+  // Tool-driven work is mostly retrieval/edit/verify, not reasoning: cheap and
+  // fast wins. MiniMax-M4 belongs to 'drawing'/'reasoning', never here — paying
+  // flagship prices to copy files was the T1 regression this ordering fixes.
+  'tool': ['hy4-flash', 'deepseek-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'mimo-v2.6-flash', 'mimo-v2.6-pro', 'hy4'],
+  // Fetch/download/copy/rename/verify existing assets (icons, datasets, files).
+  // A hard CHEAP requirement: never upgrade by difficulty, never draw.
+  'extraction': ['hy4-flash', 'deepseek-flash', 'glm-5.3-flash', 'deepseek-v4.1-flash', 'mimo-v2.6-flash', 'flash'],
   'general': ['hy4-flash', 'glm-5.3-flash', 'deepseek-v4.1-flash', 'mimo-v2.6-flash'],
   // --- feature tags (orthogonal, checked before domain) ---
   // image UNDERSTANDING (input): excludes ds-v4-pro & glm-5.3 (text-only).
@@ -299,6 +305,16 @@ function versionOf(id) {
 /** Premium speed variants that must NOT satisfy a generic 'flash' pattern. */
 const PREMIUM_SPEED = /flashx|highspeed|ultra[-_]?speed|turbo/i
 
+/** Ids that are NOT usable as a general chat fallback: provider-side router
+ *  placeholders (`auto`), translation-only, speech/OCR/embedding/rerank and
+ *  image-generation models. A blind tail fallback over a provider's full model
+ *  list must skip them, otherwise a failed turn can land on a model that can
+ *  never answer a chat request (or bills 10x for the privilege). */
+const NON_CHAT = /^(auto|image)$|^z-image|^hy-?3d|^hy-?mt|^qwen-mt|[-_.]mt[-_.]|tts|asr|omni|[-_.]ocr|livetranslate|embedding|rerank|[-_.]vision-exp/i
+
+/** True when `id` is a placeholder or a non-chat modality model. */
+const isNonChat = (id) => NON_CHAT.test(String(id || ''))
+
 const DEEPSEEK_FLASH_ALIASES = new Set([
   'deepseek-flash', 'deepseek-v4.1-flash', 'deepseek-v4.1-flash-1214',
   'deepseek/deepseek-flash', 'deepseek/deepseek-v4.1-flash',
@@ -359,7 +375,8 @@ const isUnavailable = (failure) => {
 }
 
 function resolveModelInChannel(config, provider, spec, availableIds, options = undefined) {
-  const ids = availableIds.map(id => String(id)).filter(id => !isExcludedModel(id, config.excludeModels))
+  const ids = availableIds.map(id => String(id))
+    .filter(id => !isExcludedModel(id, config.excludeModels) && !isNonChat(id))
   if (!ids.length) return null
   const pickTag = (tag) => {
     const patterns = config.tags[tag] || []
@@ -428,12 +445,13 @@ function classifierSystemPrompt() {
     '{"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1-5,"clarity":"high|medium|low","effort":"low|high|max","features":[],"generative":false,"goal":null,"subtasks":[],"reason":"short"}',
     'difficulty: 1-2 trivial, 3 moderate, 4-5 hard/long-horizon. clarity low = vague pronouns depending on earlier turns.',
     'effort: low trivial/vague, high moderate, max hard architecture/deep reasoning.',
-    'generative: true ONLY if this turn asks to CREATE new drawing/code content NOW; false for saving/writing/moving an already-specified artifact, quoting prior constraints, or referring to previous work.',
-    `features (0+ of ${FEATURES.join(', ')}): image=understand an attached image; drawing=CREATE A NEW SVG/UI/chart/icon by writing code NOW (NOT drawing: saving/writing/moving an already-specified SVG, quoting constraints, or referring to a previous drawing); long-context=large docs; realtime=fast interactive; cheap=bulk/offline.`,
+    'generative: true ONLY if this turn asks to CREATE new drawing/code content NOW; false for extracting/downloading/copying/verifying existing assets, saving/writing/moving an already-specified artifact, quoting prior constraints, or referring to previous work.',
+    `features (0+ of ${FEATURES.join(', ')}): image=understand an attached image; drawing=CREATE A NEW SVG/UI/chart/icon by writing code NOW (NOT drawing: extracting, downloading, copying, renaming or verifying existing icon/image files — those are cheap file operations even when the files are icons; NOT drawing: saving/writing/moving an already-specified SVG, quoting constraints, or referring to a previous drawing); long-context=large docs; realtime=fast interactive; cheap=bulk/offline.`,
     `subtasks: if the request contains MULTIPLE independent deliverables that would benefit from different models, list each as {"label":"short","domain":"${DOMAINS.join('|')}","features":[],"difficulty":1-5,"prompt":"SELF-CONTAINED instruction for a child agent that has NO access to this conversation"}. Otherwise []. A single task => [].`,
     'goal: if the request is a LONG-RUNNING / MULTI-STAGE objective, or contains several tasks that must be done in DIFFERENT ROUNDS with DIFFERENT capabilities (including sequential dependencies where a later part needs an earlier result), output a single objective string describing the WHOLE objective with its stages. Otherwise null. A goal takes precedence over subtasks: set "subtasks":[] when goal is set.',
     'In a "[Goal continuation, round N]" message, classify ONLY the CURRENT PHASE implied by the previous-round progress report (what was already completed and what should happen NEXT), not by keywords anywhere else in the objective. Other keywords (画一张 SVG / Rust 架构 / 写发布说明 ...) appearing in the full objective are context only and MUST NOT drive the current round domain or features.',
     'Judge ONLY the supplied task text. Do not answer it.',
+    'When you emit a goal, ALSO classify ONLY STAGE 1 (what can be done in this very turn). A goal whose stages differ in capability (e.g. "fetch the official icons, then design new ones") must make THIS turn cheap retrieval: stage 2\'s drawing capability belongs to a later goal round, never to this turn\'s features/effort.',
   ].join('\n')
 }
 
@@ -563,6 +581,10 @@ function pickTag(config, classification) {
   // 2) feature tags (hard capability requirements), in priority order
   const features = classification.features || []
   if (features.includes('drawing')) return '@drawing'
+  // Extraction (fetch/copy/rename/verify existing assets) is a COST constraint,
+  // not a capability one: it must outrank the domain tags so a long multi-stage
+  // job cannot hand its cheap retrieval stage to a flagship model.
+  if (features.includes('extraction')) return '@extraction'
   if (features.includes('image')) return '@visual'
   if (features.includes('realtime')) return '@realtime'
   if (features.includes('cheap')) return '@cheap-batch'
@@ -700,6 +722,11 @@ function decideWithCost(config, classification, current, target, provider, liveP
     })
     return target
   }
+  // Extraction (fetch/copy/rename/verify existing assets) is a hard COST
+  // constraint, not a capability one. The cheap tag target must win even inside
+  // a sticky window or after a warm flagship turn: upgrading a file copy to a
+  // flagship model is exactly the waste this rule prevents.
+  if (features.includes('extraction')) return target
   if (!config.costAware) return target
   if (!current || current.model === target) return target
   if (state.lastSwitchTurn !== undefined && state.turn - state.lastSwitchTurn < config.switching.stickyTurns) {
@@ -766,6 +793,44 @@ function getLivePrices(ctx) {
   } catch {
     return null
   }
+}
+
+/**
+ * Order the models this turn may be retried on: the chosen model first, then
+ * the tag's other in-channel candidates, then the rest of the pool.
+ *
+ * Two rules keep failover HONEST:
+ *  - version-aware within one tag pattern, so a channel that lists both
+ *    1017 and 1214 (stable on third-party channels, differently priced) does
+ *    not downgrade to the older one merely because the provider lists it first;
+ *  - the tag's own ordering wins, so a cheap-workload tag never backfills into
+ *    a flagship just because the flagship is in the channel catalog.
+ */
+function orderAttempts(config, tagSpec, primaryModel, candidatePool) {
+  const ordered = [primaryModel]
+  const tagCandidates = []
+  if (typeof tagSpec === 'string' && tagSpec.startsWith('@')) {
+    const patterns = config.tags[tagSpec.slice(1)] || []
+    for (const pattern of patterns) {
+      const matches = candidatePool.filter(id => id.toLowerCase().includes(pattern.toLowerCase()))
+      const sorted = [...matches].sort((a, b) => versionOf(b) - versionOf(a))
+      for (const id of sorted) {
+        if (!tagCandidates.includes(id)) tagCandidates.push(id)
+      }
+    }
+  }
+  // The tag's own candidates come first...
+  for (const m of tagCandidates) {
+    if (m && !ordered.includes(m) && candidatePool.includes(m)) ordered.push(m)
+  }
+  // ...then the rest of the channel as a LAST-RESORT backstop, so one dead
+  // model never fails the turn outright. It stays a backstop: the tag's
+  // ordering decides first, and a cheap-workload tag therefore never starts
+  // on a flagship.
+  for (const m of candidatePool) {
+    if (m && !ordered.includes(m)) ordered.push(m)
+  }
+  return ordered
 }
 
 export function apply(ctx, rawConfig) {
@@ -1198,7 +1263,12 @@ export function apply(ctx, rawConfig) {
       // Exclude models already found unavailable this session (delisted/stale
       // entries a provider still lists). Ephemeral: a restart re-probes them.
       const blocked = unavailable.get(targetProvider) || new Set()
-      const candidatePool = availableIds.filter(id => !blocked.has(id) && !isExcludedModel(id, config.excludeModels))
+      const candidatePool = availableIds.filter(id => !blocked.has(id)
+        && !isExcludedModel(id, config.excludeModels)
+        // A non-chat/placeholder model may still be listed, but it must never sit
+        // in the retry tail of a real turn: failing over onto `auto` or an OCR/TTS
+        // model turns one dead model into an unanswerable request.
+        && !isNonChat(id))
 
       let classification
       const cached = state.pending
@@ -1276,21 +1346,7 @@ export function apply(ctx, rawConfig) {
       // catalog models. This handles providers whose model list includes
       // delisted/stale models that fail on call.
       const tagSpec = classification ? pickTag(config, classification) : '@flash'
-      const ordered = []
-      // primary + tag candidates, all restricted to the channel's offer list
-      const orderedBase = [primaryModel]
-      const tagCandidates = []
-      if (tagSpec.startsWith('@')) {
-        const patterns = config.tags[tagSpec.slice(1)] || []
-        for (const pattern of patterns) {
-          for (const id of candidatePool) {
-            if (id.toLowerCase().includes(pattern.toLowerCase()) && !tagCandidates.includes(id)) tagCandidates.push(id)
-          }
-        }
-      }
-      for (const m of [...orderedBase, ...tagCandidates, ...candidatePool]) {
-        if (m && !ordered.includes(m) && candidatePool.includes(m)) ordered.push(m)
-      }
+      const ordered = orderAttempts(config, tagSpec, primaryModel, candidatePool)
       const maxRetries = config.retryOnUnavailable ? config.maxModelRetries : 0
       const attempts = ordered.slice(0, maxRetries + 1)
 
@@ -1493,7 +1549,12 @@ export function apply(ctx, rawConfig) {
           availableIds = (offered || []).map(m => m.id)
         } catch { /* fall through */ }
         const blocked = unavailable.get(targetProvider) || new Set()
-        const candidatePool = availableIds.filter(id => !blocked.has(id) && !isExcludedModel(id, config.excludeModels))
+        const candidatePool = availableIds.filter(id => !blocked.has(id)
+          && !isExcludedModel(id, config.excludeModels)
+          // A non-chat/placeholder model may still be listed, but it must never sit
+          // in the retry tail of a real turn: failing over onto `auto` or an OCR/TTS
+          // model turns one dead model into an unanswerable request.
+          && !isNonChat(id))
 
         let classification
         try {
