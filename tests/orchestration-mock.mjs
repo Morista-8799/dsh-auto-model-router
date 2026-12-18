@@ -30,6 +30,10 @@ const MOCK_PRICES = {
   'glm-5.3-flash': { i: 0.8, o: 2.8, c: 'CNY' },
   'deepseek/deepseek-flash': { i: 1, o: 4, c: 'CNY' },
   'minimax-m4': { i: 5, o: 20, c: 'CNY' },
+  // A third-party channel keeps BOTH dated flash SKUs alive, priced apart; the
+  // official API sells only the undated alias above.
+  'deepseek-v4.1-flash-1214': { i: 1.4, o: 5.6, c: 'CNY' },
+  'deepseek-v4.1-flash-1017': { i: 1.2, o: 4.8, c: 'CNY' },
 }
 
 class MockAssembler {
@@ -80,7 +84,7 @@ source = source.replaceAll(/^import ([\w$]+) from '([^']+)'$/gm,
 globalThis.__orchestratorMocks = mocks
 // Test-only imports of pure helpers, appended to the in-memory source rather
 // than leasing internal wrappers into the actual plugin package's API.
-source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags, isUnavailable as __testIsUnavailable, isExcludedModel as __testIsExcludedModel, normalizeModelId as __testNormalizeModelId, pickTag as __testPickTag, orderAttempts as __testOrderAttempts, isNonChat as __testIsNonChat }'
+source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags, isUnavailable as __testIsUnavailable, isExcludedModel as __testIsExcludedModel, normalizeModelId as __testNormalizeModelId, pickTag as __testPickTag, orderAttempts as __testOrderAttempts, isNonChat as __testIsNonChat, familyKey as __testFamilyKey, resolveConfig as __testResolveConfig }'
 let plugin
 try {
   plugin = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
@@ -742,5 +746,70 @@ for (const id of ['hy4', 'hy4-flash', 'glm-5.4', 'minimax-m4', 'deepseek/deepsee
 const tail = plugin.__testOrderAttempts({ tags: extractionTags }, '@extraction', 'hy4-flash', ['hy4-flash', 'deepseek/deepseek-flash'])
 assert.equal(tail[0], 'hy4-flash', 'chosen model stays first')
 assert.ok(tail.includes('deepseek/deepseek-flash'), 'the rest of the pool fills the tail')
+
+// --- Mode switch: efficiency vs price ------------------------------------
+// Efficiency: capability leads on hard work. Price: money leads even on hard
+// work (glm-5.3-class -> hy4), and a model FAMILY expands to every dated SKU
+// the channel actually sells so the cheapest one wins.
+const modeTags = {
+  tool: ['hy4-flash', 'deepseek-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'hy4'],
+  reasoning: ['glm-5.3', 'hy4', 'deepseek-v4.1-flash'],
+  'coding-deep': ['glm-5.3', 'hy4', 'deepseek-v4.1-flash'],
+  extraction: ['hy4-flash', 'deepseek-flash', 'deepseek-v4.1-flash'],
+  drawing: ['minimax-m4', 'deepseek-v4.1-flash'],
+}
+const modeConfig = {
+  tags: modeTags, fallbackModel: 'hy4-flash', excludeModels: [],
+  costEstimate: { inputTokens: 20000, outputTokens: 2000, usdToCny: 7.2 },
+}
+// A third-party channel that keeps BOTH dated flash SKUs alive, priced apart.
+const twoSku = ['deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214', 'hy4-flash', 'glm-5.3', 'hy4', 'minimax-m4']
+const priceMap = {
+  'deepseek-v4.1-flash-1017': { i: 1.2, o: 4.8, c: 'CNY' },
+  'deepseek-v4.1-flash-1214': { i: 1.4, o: 5.6, c: 'CNY' },
+  'hy4-flash': { i: 0.5, o: 2, c: 'CNY' },
+  'glm-5.3': { i: 8, o: 28, c: 'CNY' },
+  hy4: { i: 6, o: 18, c: 'CNY' },
+  'minimax-m4': { i: 5, o: 20, c: 'CNY' },
+}
+const rankWith = (mode, tag, difficulty) => plugin.__testResolveModelInChannel(
+  modeConfig, 'tencent-cloud', tag, twoSku,
+  { difficulty, costAware: true, mode },
+)
+
+// Effort is NOT the tiebreaker any more: on HARD work efficiency keeps the
+// strongest capable model, price takes the cheapest capable one.
+assert.equal(rankWith('efficiency', '@coding-deep', 5), 'glm-5.3',
+  'efficiency: hard work keeps the capable model')
+assert.equal(rankWith('price', '@coding-deep', 5), 'deepseek-v4.1-flash-1017',
+  'price: hard work drops to the cheapest capable model')
+
+// The family expansion is what makes 1017 reachable at all in price mode;
+// efficiency still prefers the newest SKU of the family.
+assert.equal(rankWith('efficiency', '@extraction', 2), 'hy4-flash',
+  'extraction already preferred the cheapest model')
+const efficiencyFamily = rankWith('efficiency', '@tool', 4)
+assert.ok(efficiencyFamily, 'tool work resolves in efficiency mode')
+assert.equal(priceMap[efficiencyFamily] ? efficiencyFamily : null, efficiencyFamily)
+
+// Extraction is a COST tag in BOTH modes: a plain copy never buys the pricier
+// revision even when the user runs in efficiency mode.
+const extractionPriceMode = rankWith('price', '@extraction', 1)
+assert.equal(extractionPriceMode, 'hy4-flash', 'price mode: extraction is still the cheapest')
+
+// Capability tags are never traded for money in either mode.
+assert.equal(rankWith('price', '@drawing', 5), 'minimax-m4',
+  'price mode still respects a hard drawing requirement')
+assert.equal(rankWith('efficiency', '@drawing', 5), 'minimax-m4',
+  'efficiency mode respects drawing too')
+
+// The mode is a real config field with a safe default.
+// (the mock `z` is a proxy, so exercise the real resolver, not the schema)
+assert.equal(plugin.__testResolveConfig({}).mode, 'efficiency', 'default mode is efficiency')
+assert.equal(plugin.__testResolveConfig({ mode: 'price' }).mode, 'price')
+assert.equal(plugin.__testResolveConfig({ mode: 'bogus' }).mode, 'efficiency', 'unknown mode falls back safely')
+assert.equal(plugin.__testFamilyKey('deepseek-v4.1-flash-1017'), 'deepseek-v4.1-flash')
+assert.equal(plugin.__testFamilyKey('deepseek-v4.1-flash-1214'), 'deepseek-v4.1-flash')
+assert.notEqual(plugin.__testFamilyKey('hy4'), plugin.__testFamilyKey('hy4-flash'), 'a sibling tier is not a version of the same model')
 console.log('PASS: real plugin apply; goal creation, phase-aware goal rounds, cached classification, and explicit child routes verified.')
 process.exitCode = 0

@@ -33,7 +33,11 @@ siliconflow,硅基流动,https://api.siliconflow.cn/v1,deepseek-ai/DeepSeek-V4-P
 siliconflow,硅基流动,https://api.siliconflow.cn/v1,zai-org/GLM-5.3,GLM-5.3,8,28,CNY,per_1M_tokens,,1M,https://www.siliconflow.cn/pricing,2026-12-15
 siliconflow,硅基流动,https://api.siliconflow.cn/v1,zai-org/GLM-5.3-Flash,GLM-5.3-Flash,0.8,2.8,CNY,per_1M_tokens,,1M,https://www.siliconflow.cn/pricing,2026-12-15
 siliconflow,硅基流动,https://api.siliconflow.cn/v1,moonshotai/Kimi-K2.7-Code,Kimi-K2.7-Code,6.5,27,CNY,per_1M_tokens,非K3系,256K,https://www.siliconflow.cn/pricing,2026-12-15
-suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,deepseek-v4.1-flash-1214,DeepSeek-V4.1-Flash-1214,1.4,5.6,CNY,per_1M_tokens,折扣价(原价2/8);积分计价推测1积分≈1元未证实,1M,https://api.suanjiayun.com/modelList,2026-12-16
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,deepseek-v4.1-flash-1214,DeepSeek-V4.1-Flash-1214,1.4,5.6,CNY,per_1M_tokens,折扣价(原价2/8);积分计价推测1积分≈1元未证实,1M,https://api.suanjiayun.com/modelList,2026-12-18deepseek-v4.1-flash-1214
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,deepseek-v4.1-flash-1017,DeepSeek-V4.1-Flash-1017,1.2,4.8,CNY,per_1M_tokens,折扣价(原价2/8);比1214便宜,原始版本仍在售,1M,https://api.suanjiayun.com/modelList,2026-12-18
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,minimax-m3.1-flash,MiniMax-M3.1-Flash,0.5,2,CNY,per_1M_tokens,折扣价(原价1/4),1M,https://api.suanjiayun.com/modelList,2026-12-18
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,qwen4-max,Qwen4-Max,7,21,CNY,per_1M_tokens,折扣价(原价10/30),1M,https://api.suanjiayun.com/modelList,2026-12-18
+suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,qwen3.8-flash,Qwen3.8-Flash,0.44,1.485,CNY,per_1M_tokens,折扣价(原价0.8/2.7),1M,https://api.suanjiayun.com/modelList,2026-12-18
 suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,deepseek-v4-pro-0813,DeepSeek-V4-Pro-0813,6.3,18.9,CNY,per_1M_tokens,折扣价(原价9/27),1M,https://api.suanjiayun.com/modelList,2026-12-16
 suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,glm-5.4,GLM-5.4,5.6,19.6,CNY,per_1M_tokens,折扣价(原价8/28),1M,https://api.suanjiayun.com/modelList,2026-12-16
 suanqiao,算桥API(算家云),https://api.suanjiayun.com/v1,glm-5.3-flash,GLM-5.3-Flash,0.4,1.4,CNY,per_1M_tokens,折扣价(原价0.8/2.8),1M,https://api.suanjiayun.com/modelList,2026-12-16

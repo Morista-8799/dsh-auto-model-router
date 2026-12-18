@@ -57,12 +57,30 @@ routes:                            # 显式覆盖（可选），大部分情况�
 | `tags` | **能力标签 → 候选模型 id 模式**（按优先级），标签分领域类和特性类 |
 | `routes[].when.domain` | `coding|reasoning|writing|general|tool-heavy` |
 | `routes[].when.difficulty` | 闭区间 `[min, max]`，1–5 |
-| `routes[].when.feature` | 可选：`image|drawing|long-context|realtime|cheap` |
+| `routes[].when.feature` | 可选：`image|drawing|extraction|long-context|realtime|cheap` |
 | `routes[].use` | 能力标签（`@tag`）或具体模型 id |
+| `mode` | `efficiency`（默认，能力优先）\| `price`（价格优先）。两种模式都把简单任务派给便宜模型；差别只在**困难任务**由谁胜出 |
 | `costAware` / `costEstimate.*` / `priceService` | 成本感知切换（见下） |
 | `retryOnUnavailable` / `maxModelRetries` | 幽灵模型（provider 列出但已下线/无权限）失败时自动换模型重试（默认开，最多 3 次） |
 | `diagnostics` / `diagnosticsKeep` | 诊断日志开关（默认开）；写固定大小滚动日志，默认保留最近 500 条 |
 | `orchestration.{enabled,provider,minSubtasks,timeoutMs,useGoal,maxGoalRounds}` | 编排层（默认开）：混合任务生成 goal 或子任务；官方控制子 agent 数量；**同任务同通道只编排一次；自动 goal 默认最多 8 轮** |
+
+### 两种路由目标：效率优先 / 价格优先
+
+`mode` 决定**困难任务**由谁胜出（简单任务在两种模式下都走便宜模型，这点不随开关变）：
+
+| | `efficiency`（默认） | `price` |
+|---|---|---|
+| 简单任务（难度 1–3 / `-value` / `extraction` / `cheap-batch`） | 最便宜的够用模型 | 同左 |
+| 困难任务（难度 4–5） | **能力最强**的合适模型；价格只在能力相当时决定胜负 | **够用里最便宜**的模型（glm-5.3 档的活交给 hy4） |
+| 更贵的模型 | 难度 4–5 时才升级 | 从不升级；宁可留在便宜的那个 |
+| 模型家族（`deepseek-flash`） | 取最新版（1214） | 展开到渠道在售的所有版本，**真正最便宜**的赢（第三方 1017 < 1214） |
+
+> **为什么价格优先要展开家族**：官方 API 只卖一个不带版本号的 `deepseek-flash`/`deepseek-pro`，官方渠道上这几代同价；第三方渠道却把 `1214`/`1017`/原始版都长期挂着卖，**价格不同**。所以「同一个 tag 模式」在官方渠道只有一个候选，在第三方渠道却有多个——效率优先取最新（能力），价格优先取最便宜（钱）。两种模式下这几个版本都仍是合法回退候选。
+| 缓存重建容忍度 | 省 30% 以上才切 | 省 10% 以上就切 |
+| `drawing`/`visual`/`realtime`/`long-context` | 能力优先，不省钱 | 同左（硬能力不放让步） |
+
+「效率优先」不是「最新优先」，是**能力优先**：它照样把拷贝/抓取这类活派给便宜模型，只是困难任务会真的升到旗舰。
 
 ### 路由设计：不同活交给不同模型（核心）
 
@@ -158,7 +176,8 @@ $DSH_HOME/auto-router/route-log.jsonl
 
 ## 成本感知切换与价格表（维护者资产）
 
-`costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比较"切换收益 vs 缓存损失"：
+`mode: efficiency                    # efficiency（能力优先，默认）| price（价格优先）
+costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比较"切换收益 vs 缓存损失"：
 
 - **初次选择也比较价格**：难度 1–3 的推理走 `@reasoning-value`，写作走 `@writing-value`，在标签的候选内按每次调用的估算人民币成本（输入/输出单价换算）选够用的便宜模型，而不是固定拿最强最贵的那个。
 - 难度 4–5 仍优先能力；`drawing` / `visual` / `realtime` / `long-context` 是硬能力需求，**不会为省钱强行降级能力**。
@@ -187,7 +206,9 @@ $DSH_HOME/auto-router/route-log.jsonl
 
 ## 版本
 
-插件版本 `0.2.8`。
+插件版本 `0.3.0`。
+
+**0.3.0**：新增 `mode` 开关——`efficiency`（默认，能力优先）/ `price`（价格优先）。两者都把简单任务派给便宜模型，差别只在困难任务：效率优先要最强的合适模型，价格优先要够用里最便宜的（glm-5.3 档 → hy4），且从不把已选模型升级成更贵的；价格优先对缓存重建更宽容（省 10% 就切）。价格优先会把模型家族展开到渠道**实际在售**的所有版本（本地实测：算桥 1017 ¥1.2/4.8 比 1214 ¥1.4/5.6 便宜），效率优先仍取最新版；`hy4` 与 `hy4-flash` 属不同档位，不会被当成同一模型互换（新增 `familyKey()`）。`extraction`/`cheap-batch` 在**两种模式**下都按价格排序——拷贝这类活没有质量可挑。修复末位兜底排序的价格单位混用（内置表 `{i,o}` 与官方目录 `{input,output}` 直接相加会得 NaN 并退化成「取列表第一个」）。`resolvePrice`/末位排序对缺省 `costEstimate` 做防御。价格表按本地实测更新算桥全系价目（新增 1017/1214 分版、minimax-m3.1-flash、qwen4-max、qwen3.8-flash）。
 
 **0.2.8**：新增 `extraction` 特征与标签：抓取/下载/拷贝/改名/校验**既有**资产是硬性省钱需求，不再被误判成 `drawing` 丢给 MiniMax-M4（真实案例 session-f74117cc：给整个「抓图标→重画图标」goal 的第一轮贴了 `drawing`，一整轮文件拷贝跑在旗舰价上）。分类器 prompt 双向加固：`generative=false` 明确涵盖抽取类动作，并要求 goal 跨阶段任务**只按第一轮**能力分类，后续画图需求不提前注入。`@tool` 重排为便宜快优先（`hy4-flash` 首位，MiniMax-M4 移出工具档）。回退链抽成纯函数 `orderAttempts()` 并改为版本感知：同一 tag 模式内按版本降序，第三方渠道同时稳定供应 1017/1214 时不会选到旧版（两者仍互为回退）。自动兜底链排除非聊天模型（`auto` 占位、TTS/ASR/OCR/嵌入/重排/3D/翻译类），一次失败不会落到答不了话的模型上。`prices.js` / CSV 补 1017、1214 的版本化定价条目。
 

@@ -3,6 +3,14 @@
       name: 'dsh-auto-model-router'
       config:
         enabled: true
+        # 路由目标：efficiency（默认，能力优先）或 price（价格优先）。
+        # 两种模式都仍然把简单任务派给便宜模型；差别只在「困难任务」由谁胜出：
+        #   efficiency：能力最强的合适模型拿这一轮，价格只在能力相当时决定胜负；
+        #   price：钱优先，困难任务也选够用里最便宜的（glm-5.3 档的活交给 hy4），
+        #          并把模型家族展开到渠道实际在售的所有版本（第三方 1017 < 1214），
+        #          真正最便宜的那个赢。
+        # 硬能力需求（drawing/visual/realtime/long-context）两种模式都不让步。
+        mode: efficiency
         classifier:
           provider: tencent-cloud
           model: hy4-flash

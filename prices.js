@@ -262,6 +262,34 @@ export const PRICE_TABLE = {
         "n": "DeepSeek-V4.1-Flash-1214",
         "d": "折扣价(原价2/8);积分计价推测1积分≈1元未证实"
       },
+      "deepseek-v4.1-flash-1017": {
+        "i": 1.2,
+        "o": 4.8,
+        "c": "CNY",
+        "n": "DeepSeek-V4.1-Flash-1017",
+        "d": "折扣价(原价2/8);比1214便宜;原始版本仍在售"
+      },
+      "minimax-m3.1-flash": {
+        "i": 0.5,
+        "o": 2,
+        "c": "CNY",
+        "n": "MiniMax-M3.1-Flash",
+        "d": "折扣价(原价1/4)"
+      },
+      "qwen4-max": {
+        "i": 7,
+        "o": 21,
+        "c": "CNY",
+        "n": "Qwen4-Max",
+        "d": "折扣价(原价10/30)"
+      },
+      "qwen3.8-flash": {
+        "i": 0.44,
+        "o": 1.485,
+        "c": "CNY",
+        "n": "Qwen3.8-Flash",
+        "d": "折扣价(原价0.8/2.7)"
+      },
       "deepseek-v4-pro-0813": {
         "i": 6.3,
         "o": 18.9,

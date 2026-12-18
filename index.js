@@ -191,6 +191,18 @@ export const Config = z.object({
     use: z.string(), // capability tag ('@name') or concrete model id
   })).default([]),
   excludeModels: z.array(z.string()).default([]),
+  // Routing objective. Both modes still send easy work to cheap models — they
+  // differ only in what wins a HARD task:
+  //   efficiency (default): capability first. The strongest capable model takes
+  //     the turn; price only decides among equally capable candidates and on
+  //     the easy/value tiers.
+  //   price: money first. Among acceptable candidates the cheapest wins even for
+  //     hard work (glm-5.3 -> hy4 style), and a model FAMILY is expanded to all
+  //     dated SKUs the channel sells so the genuinely cheapest one wins
+  //     (third-party channels price 1017 < 1214 for the same flash generation).
+  // Hard capability needs (drawing/visual/realtime/long-context) are never
+  // traded away in either mode.
+  mode: z.union([z.const('efficiency'), z.const('price')]).default('efficiency'),
   // Cost-aware switching (maintainer-owned price table from prices.js).
   costAware: z.boolean().default(true),
   switching: z.object({
@@ -257,6 +269,7 @@ function resolveConfig(raw) {
     onClassifyFailure: 'error',
     routes: Array.isArray(c.routes) ? c.routes.filter(r => r?.when && typeof r.use === 'string') : [],
     excludeModels: Array.isArray(c.excludeModels) ? c.excludeModels : [],
+    mode: c.mode === 'price' ? 'price' : 'efficiency',
     costAware: c.costAware !== false,
     switching: {
       stickyTurns: clampInt(c.switching?.stickyTurns, 0, 100, 3),
@@ -290,6 +303,17 @@ function resolveConfig(raw) {
  * - concrete id -> itself when offered, else fall back to '@flash'.
  * Returns null only when the channel has no usable model at all.
  */
+/**
+ * Family key of a model id: the id with its trailing dated-SKU suffix removed
+ * and any provider prefix stripped. `deepseek-v4.1-flash-1017` and
+ * `deepseek-v4.1-flash-1214` share the family `deepseek-v4.1-flash`, while
+ * `hy4` and `hy4-flash` stay DIFFERENT families — a cheaper sibling tier is not
+ * a version of the same model, and must not be bought merely to save money.
+ */
+function familyKey(id) {
+  const norm = normalizeModelId(id)
+  return norm.replace(/[-_](\d{4,8})(?=$|[-_])/g, '').replace(/[-_]+$/, '')
+}
 /** Extract a comparable version number from a model id (e.g. 1214 -> 1214, no suffix -> 0). */
 function versionOf(id) {
   // A bare `deepseek-flash` API id is the current V4.1-Flash-1214 alias in
@@ -384,8 +408,26 @@ function resolveModelInChannel(config, provider, spec, availableIds, options = u
     const allowPremium = tag === 'realtime'
     const pool = allowPremium ? ids : ids.filter(id => !PREMIUM_SPEED.test(id))
     const effectivePool = pool.length ? pool : ids // if that removes everything, use all
-    const priceSensitive = options?.costAware !== false
-      && ((Number(options?.difficulty) <= 3) || tag.endsWith('-value') || tag === 'cheap-batch')
+    // Two different questions, deliberately kept apart:
+    //  - priceSensitive: may PRICE decide the winner at all?
+    //  - preferPrice: should the cheapest sufficient SKU win outright?
+    // Price-priority mode answers yes to both for every non-capability tag, so
+    // a hard task trades quality for money too (glm-5.3 -> hy4 style downgrades).
+    // Efficiency mode keeps the old behaviour: price only breaks ties on the
+    // easy/value tiers, capability leads everywhere else.
+    // Extraction and bulk work are MODE-INDEPENDENT: "copy these files" is not a
+    // quality question, so the cheapest model that can do it wins even in
+    // efficiency mode (the user's own example: a plain copy belongs on the
+    // cheapest original DeepSeek-V4.1 SKU, not the pricier 1214 revision).
+    const costTag = tag === 'extraction' || tag === 'cheap-batch'
+    const preferPrice = (options?.mode === 'price' || costTag)
+      && !['visual', 'drawing', 'realtime', 'long-context'].includes(tag)
+    const priceSensitive = (options?.costAware !== false || preferPrice)
+      && (preferPrice
+        || (Number(options?.difficulty) <= 3)
+        || tag.endsWith('-value')
+        || tag === 'cheap-batch'
+        || tag === 'extraction')
     const ranked = []
     for (const [index, pattern] of patterns.entries()) {
       const p = pattern.toLowerCase()
@@ -397,6 +439,33 @@ function resolveModelInChannel(config, provider, spec, availableIds, options = u
         let best = exact || matches[0]
         if (!exact) for (const id of matches) if (versionOf(id) > versionOf(best)) best = id
         if (!ranked.some(c => c.id === best)) ranked.push({ id: best, index })
+      }
+    }
+    // A pattern step may name a model FAMILY (`deepseek-flash`) while the channel
+    // actually sells several dated SKUs of it at different prices: third-party
+    // channels keep 1017/1214 alive side by side, the official API sells only one
+    // undated `deepseek-flash`. When price is the objective, expand to the whole
+    // family and let money decide; otherwise the version-aware head-to-head wins.
+    if (preferPrice && ranked.length) {
+      // Expand each already-chosen candidate to its OWN version siblings only
+      // (deepseek-v4.1-flash-{1017,1214}), never to a different tier that merely
+      // happens to share a pattern (`hy4` must not borrow `hy4-flash`'s price).
+      const families = new Set(ranked.map(c => familyKey(c.id)))
+      const familyPool = []
+      for (const [index, pattern] of patterns.entries()) {
+        const p = pattern.toLowerCase()
+        const usePool = (!allowPremium && p === 'flash') ? effectivePool.filter(id => !PREMIUM_SPEED.test(id)) : effectivePool
+        for (const id of usePool) {
+          if (!id.toLowerCase().includes(p)) continue
+          if (!families.has(familyKey(id))) continue
+          const known = familyPool.find(x => x.id === id)
+          if (known) known.index = Math.min(known.index, index)
+          else familyPool.push({ id, index })
+        }
+      }
+      if (familyPool.length) {
+        ranked.length = 0
+        ranked.push(...familyPool)
       }
     }
     // Cost affects PRIMARY selection too. A task's capability tag narrows the
@@ -416,13 +485,23 @@ function resolveModelInChannel(config, provider, spec, availableIds, options = u
     // tier (e.g. zai has only flashx) doesn't silently route "cheap" work to a
     // premium variant.
     if (effectivePool.length > 1) {
+      // Two different entry shapes meet here: the bundled table uses {i,o} in its
+      // own currency, the official catalogue uses {input,output} already in CNY.
+      // Normalize BEFORE ranking; comparing a.i+a.o across both silently ranked
+      // catalogue entries as NaN and fell through to "first in the list".
+      const toCny = (entry) => {
+        if (!entry) return null
+        const isCatalog = typeof entry.input === 'number'
+        const input = isCatalog ? entry.input : entry.i * (entry.c === 'CNY' ? 1 : config.costEstimate.usdToCny)
+        const output = isCatalog ? entry.output : entry.o * (entry.c === 'CNY' ? 1 : config.costEstimate.usdToCny)
+        if (!Number.isFinite(input) || !Number.isFinite(output)) return null
+        const assumed = config.costEstimate?.inputTokens ?? 20000
+        return (input + output) * (assumed / 1e6)
+      }
       const priced = effectivePool
-        .map(id => {
-          const bundledP = lookupPrice(provider, id)
-          return bundledP || (resolveByModelId(id) ?? null)
-        })
-        .filter(x => x)
-        .sort((a, b) => (a.i + a.o) - (b.i + b.o))
+        .map(id => ({ id, cost: toCny(lookupPrice(provider, id) || resolveByModelId(id)) }))
+        .filter(x => x.cost !== null)
+        .sort((a, b) => a.cost - b.cost)
       if (priced.length) return priced[0].id
     }
     return effectivePool[0] || ids[0]
@@ -628,7 +707,7 @@ function chooseChildRoute(allowedRoutes, config, targetProvider, tag, availableI
   // and the parent classifier/dispatcher runs again, wasting a cascade of
   // nested turns instead of simply doing this subtask.
   const model = resolveModelInChannel(config, targetProvider, tag, ids, options)
-    || resolveModelInChannel(config, targetProvider, config.fallbackModel, ids)
+    || resolveModelInChannel(config, targetProvider, config.fallbackModel, ids, options)
   return model ? { provider: targetProvider, model } : undefined
 }
 
@@ -685,8 +764,9 @@ function resolvePrice(config, provider, modelId, livePrices) {
     }
   }
   if (!entry) return null
-  const { inputTokens, outputTokens } = config.costEstimate
-  const perTurn = entry.input * (inputTokens / 1e6) + entry.output * (outputTokens / 1e6)
+  const assumedInput = config.costEstimate?.inputTokens ?? 20000
+  const assumedOutput = config.costEstimate?.outputTokens ?? 2000
+  const perTurn = entry.input * (assumedInput / 1e6) + entry.output * (assumedOutput / 1e6)
   return { ...entry, perTurn }
 }
 
@@ -743,10 +823,17 @@ function decideWithCost(config, classification, current, target, provider, liveP
 
   const saving = curPrice.perTurn - tgtPrice.perTurn // positive => target cheaper
   if (saving > 0) {
-    // cheaper target: switch if saving beats cache loss, or clearly big (>30%)
-    return (saving > cachePenalty || saving / curPrice.perTurn > 0.3) ? target : current.model
+    // cheaper target: switch if saving beats cache loss, or clearly big (>30%).
+    // Price-priority is more willing: it will eat the cache rebuild for a smaller
+    // saving, because saving money is the whole objective of that mode.
+    const threshold = config.mode === 'price' ? 0.1 : 0.3
+    return (saving > cachePenalty || saving / curPrice.perTurn > threshold) ? target : current.model
   }
-  // more expensive target: only for genuinely hard tasks
+  // A more EXPENSIVE target is an upgrade. Efficiency mode buys it for genuinely
+  // hard work (capability first). Price-priority refuses it outright: there the
+  // point is to spend less, so a hard turn keeps the cheaper capable model
+  // (glm-5.3-class work served by hy4) instead of climbing to the flagship.
+  if (config.mode === 'price') return current.model
   const hard = classification && classification.difficulty >= 4
   return hard ? target : current.model
 }
@@ -806,15 +893,27 @@ function getLivePrices(ctx) {
  *  - the tag's own ordering wins, so a cheap-workload tag never backfills into
  *    a flagship just because the flagship is in the channel catalog.
  */
-function orderAttempts(config, tagSpec, primaryModel, candidatePool) {
+function orderAttempts(config, tagSpec, primaryModel, candidatePool, provider) {
   const ordered = [primaryModel]
   const tagCandidates = []
+  // Price-priority sorts a family by MONEY; efficiency sorts by VERSION (newest
+  // first). Both keep every candidate — only the preference order changes.
+  const priceRank = (id) => {
+    const p = resolvePrice(config, provider, id, null)
+    return p ? p.perTurn : Number.POSITIVE_INFINITY
+  }
+  // Same rule as pickTag: cost tags sort by money in BOTH modes, everything
+  // else follows the configured mode.
+  const tagName = typeof tagSpec === 'string' && tagSpec.startsWith('@') ? tagSpec.slice(1) : ''
+  const byPrice = config.mode === 'price' || tagName === 'extraction' || tagName === 'cheap-batch'
+  const rank = (a, b) => byPrice
+    ? (priceRank(a) - priceRank(b)) || (versionOf(b) - versionOf(a))
+    : (versionOf(b) - versionOf(a))
   if (typeof tagSpec === 'string' && tagSpec.startsWith('@')) {
     const patterns = config.tags[tagSpec.slice(1)] || []
     for (const pattern of patterns) {
       const matches = candidatePool.filter(id => id.toLowerCase().includes(pattern.toLowerCase()))
-      const sorted = [...matches].sort((a, b) => versionOf(b) - versionOf(a))
-      for (const id of sorted) {
+      for (const id of [...matches].sort(rank)) {
         if (!tagCandidates.includes(id)) tagCandidates.push(id)
       }
     }
@@ -914,6 +1013,7 @@ export function apply(ctx, rawConfig) {
       const agentOptions = chooseChildRoute(allowedRoutes, config, targetProvider, tag, candidatePool, {
         difficulty: t.difficulty,
         costAware: config.costAware,
+        mode: config.mode,
         livePrices: config.priceService ? getLivePrices(ctx) : null,
       })
       if (!agentOptions) {
@@ -1186,7 +1286,7 @@ export function apply(ctx, rawConfig) {
         // main route already found unavailable for this provider.
         const blocked = unavailable.get(targetProvider) || new Set()
         const auxPool = ids.filter(id => !blocked.has(id))
-        const cheap = resolveModelInChannel(config, targetProvider, '@cheap-batch', auxPool) || config.fallbackModel
+        const cheap = resolveModelInChannel(config, targetProvider, '@cheap-batch', auxPool, { mode: config.mode, costAware: config.costAware }) || config.fallbackModel
         const auxLabel = { event: 'aux', session: options.sessionId ? String(options.sessionId) : 'aux', channel: targetProvider, purpose: options.purpose, model: cheap }
         const auxOptions = { ...options, provider: targetProvider, model: cheap }
         try {
@@ -1324,6 +1424,7 @@ export function apply(ctx, rawConfig) {
           const ruleModel = resolveModelInChannel(config, targetProvider, tag, candidatePool.length ? candidatePool : availableIds, {
             difficulty: classification.difficulty,
             costAware: config.costAware,
+            mode: config.mode,
             livePrices,
           })
           // Drawing quality depends heavily on reasoning effort (Kimi K3 SVG:
@@ -1346,7 +1447,7 @@ export function apply(ctx, rawConfig) {
       // catalog models. This handles providers whose model list includes
       // delisted/stale models that fail on call.
       const tagSpec = classification ? pickTag(config, classification) : '@flash'
-      const ordered = orderAttempts(config, tagSpec, primaryModel, candidatePool)
+      const ordered = orderAttempts(config, tagSpec, primaryModel, candidatePool, targetProvider)
       const maxRetries = config.retryOnUnavailable ? config.maxModelRetries : 0
       const attempts = ordered.slice(0, maxRetries + 1)
 
