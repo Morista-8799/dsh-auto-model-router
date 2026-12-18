@@ -195,6 +195,32 @@ export const PRICE_TABLE = {
       "perplexity/hydra-1-flash": { "i": 0.15, "o": 0.5, "c": "USD" }
     }
   },
+  "qianfan": {
+    "name": "百度千帆",
+    "source": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
+    "sourceDate": "2026-12-18",
+    "models": {
+      "ernie-5.5-flash-preview": { "i": 1, "o": 4, "c": "CNY", "d": "空闲时段1/4;高峰2/8;缓存命中0.1/0.2" },
+      "ernie-light-dt-1.0": { "i": 8, "o": 28, "c": "CNY", "d": "缓存命中0.8" },
+      "ernie-5.1": { "i": 4, "o": 18, "c": "CNY", "d": "<=32k;32k-128k为6/22" },
+      "deepseek-v4.1-flash-1214": { "i": 1, "o": 4, "c": "CNY", "d": "空闲;高峰2/8;缓存命中0.02/0.04" },
+      "deepseek-v4.1-flash-1017": { "i": 1, "o": 4, "c": "CNY", "d": "空闲;高峰2/8" },
+      "deepseek-v4.1-flash": { "i": 1, "o": 4, "c": "CNY", "d": "空闲;高峰2/8" },
+      "deepseek-v4-pro-0813": { "i": 4.5, "o": 13.5, "c": "CNY", "d": "空闲;高峰9/27" },
+      "minimax-m4": { "i": 5, "o": 20, "c": "CNY" },
+      "glm-5.4": { "i": 8, "o": 28, "c": "CNY" },
+      "glm-5.3": { "i": 8, "o": 28, "c": "CNY" },
+      "glm-5.3-flash": { "i": 0.8, "o": 2.8, "c": "CNY" },
+      "glm-5.2": { "i": 8, "o": 28, "c": "CNY" },
+      "glm-5.2-fast": { "i": 16, "o": 56, "c": "CNY" },
+      "kimi-k2.6": { "i": 6.5, "o": 27, "c": "CNY", "d": "官方标注即将下线" },
+      "qwen3.5-397b-a17b": { "i": 2, "o": 16, "c": "CNY", "d": "档位1.2/7.2~3/18;取中档" },
+      "qwen3.5-122b-a10b": { "i": 0.8, "o": 6.4, "c": "CNY" },
+      "qwen3.5-27b": { "i": 0.6, "o": 4.8, "c": "CNY" },
+      "qwen3.5-35b-a3b": { "i": 0.4, "o": 3.2, "c": "CNY" },
+      "unlimited-svg": { "i": 2, "o": 8, "c": "CNY" }
+    }
+  },
   "tencent-cloud": {
     "name": "腾讯云TokenHub",
     "models": {
@@ -2938,6 +2964,7 @@ export function lookupPrice(provider, model) {
     xai: 'xai-official', grok: 'xai-official',
     mistral: 'mistral-official',
     perplexity: 'perplexity-gateway',
+    qianfan: 'qianfan', baidu: 'qianfan',
   }
   const key = ALIASES[provider] || provider
   // Channels that resell another channel's catalog at the SAME list price. The

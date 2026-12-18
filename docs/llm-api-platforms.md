@@ -18,7 +18,7 @@
    每条在 `prices.js` 里带 `source` URL 与 `sourceDate`，可回溯。
 3. **宁可缺价，不用错价**：没有确凿来源的记为 `null`，插件会退化为保守行为。
 
-## 已经收录价格表的平台（33 家，1774 条）
+## 已经收录价格表的平台（34 家，1793 条）
 
 | 平台 | 类型 | 价格条数 | 取价方式 |
 |---|---|---|---|
@@ -30,6 +30,7 @@
 | **xAI Grok** | 海外模型厂商 | 7 | `docs.grok.com/developers/pricing.md` |
 | **Mistral AI** | 海外模型厂商 | 15 | `docs.mistral.ai/llms/inference/pricing/llms.txt` |
 | **Perplexity Orchestrator** | 海外网关 | 52 | `docs.perplexity.ai/docs/orchestrator/models.md` |
+| **百度千帆** | 云厂商 MaaS | 19 | 计费页直取（ERNIE/DeepSeek/GLM/Qwen/Kimi/MiniMax） |
 | **腾讯云 TokenHub** | 云厂商 MaaS | 27 | 官方价目页（`.md`） |
 | 腾讯云 Hy 通道（`hy4`） | 同源通道 | 3 | 继承 TokenHub 刊例价 |
 | **阿里云百炼** | 云厂商 MaaS | 9 | 官方文档 |
@@ -65,7 +66,6 @@
 
 | 平台 | 端点探测结果 | 说明 |
 |---|---|---|
-| **百度千帆** | `/v2/models` → 403 | 文档站全为渲染页面，无 `.md`/`llms.txt` |
 | **天翼云息壤** | `wishub-x1.ctyun.cn` → fetch failed | 端点域名待核；`ctyun.cn/llms.txt` 无价目 |
 | **ModelScope 魔搭** | `api-inference.modelscope.cn/v1/models` → 200（43 个） | 列表无价；文档明说价格不在文档内 |
 | **国家超算互联网** | `api.scnet.cn` → 404 | 商城 SPA，无公开价目接口 |
@@ -102,7 +102,7 @@
 
 ## 对插件的影响
 
-- 当前 `prices.js` 覆盖 **33 家、1774 条模型价格**（原为 18 家、270 条）。
+- 当前 `prices.js` 覆盖 **34 家、1793 条模型价格**（原为 18 家、270 条）。
 - `mode: price`（价格优先）在更多渠道上用真实报价做排序，而不是退回「列表第一个」。
 - 未覆盖的渠道价格返回 `null`，插件的成本感知逻辑**保守跳过**，不会用错数字选模型。
 - 每家带 `source` + `sourceDate`，可按 URL 复核。
@@ -114,11 +114,16 @@
 node -e "fetch('https://router.requesty.ai/v1/models').then(r=>r.json()).then(j=>console.log(j.data.length))"
 ```
 
-## 未覆盖清单（等待后续轮次）
+## 剩余未覆盖平台的实测结论（2026-12-18）
 
-- 百度千帆（需要渲染页面才能拿到价目）
-- 天翼云息壤（端点域名待核）
-- 国家超算互联网（SPA 商城）
-- 无问芯穹 Infini（需鉴权）
-- 302.AI / DMXAPI（需 Key 的模型接口）
-- Groq/Cohere 等海外厂商仅确认端点存在，未录入官方价
+这几家的模型目录可确认，但**价目接口需要登录**，无法用公开请求取得：
+
+| 平台 | 能确认什么 | 卡在哪里 |
+|---|---|---|
+| **天翼云息壤** | 模型广场 API 返回 155 个模型（含 deepseek-v4.1-flash-1214/1017、glm-5.4、kimi-k3.1-pro、minimax-m4、qwen4-max）。接口 `POST ctxirang.ctyun.cn/maas/modelService/modelSquare/models` | 列表 pricing 为 null；详情/价格接口均 302 到登录页（code 401）。price/ 页只有名录无单价 |
+| **国家超算互联网** | 商城有「模型服务」频道 | scnet.cn 是 Nuxt SPA，/api/v1/mall/* 等全 404；页面无价格文本 |
+| **无问芯穹 Infini** | 有 MaaS 平台 | maas/v1/models 返回 401 需 Bearer；pricing 页是 SPA 壳 |
+| **302.AI** | doc.302.ai/llms.txt 有 255KB 文档，/v1/models 带价格字段 | 接口需 API Key（401） |
+| **DMXAPI** | 确认是 New API 面板，/api/pricing 存在 | 返回 AUTH_UNAUTHORIZED；/api/ratio_config 返回 not enabled |
+
+结论：这 5 家要拿价格只有两条路——(1) 登录后读屏取数，(2) 提供 API Key。公开请求层面已走到头。

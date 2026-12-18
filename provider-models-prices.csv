@@ -1668,3 +1668,22 @@ perplexity-gateway,Perplexity Orchestrator,,perplexity/deepseek-v4-pro-0813,perp
 perplexity-gateway,Perplexity Orchestrator,,perplexity/kimi-k3,perplexity/kimi-k3,3,15,USD,per_1M_tokens,,,https://docs.perplexity.ai/docs/orchestrator/models.md,2026-12-18
 perplexity-gateway,Perplexity Orchestrator,,amazon/ergo-1.0,amazon/ergo-1.0,1,3,USD,per_1M_tokens,,,https://docs.perplexity.ai/docs/orchestrator/models.md,2026-12-18
 perplexity-gateway,Perplexity Orchestrator,,perplexity/hydra-1-flash,perplexity/hydra-1-flash,0.15,0.5,USD,per_1M_tokens,,,https://docs.perplexity.ai/docs/orchestrator/models.md,2026-12-18
+qianfan,百度千帆,,ernie-5.5-flash-preview,ernie-5.5-flash-preview,1,4,CNY,per_1M_tokens,空闲时段1/4;高峰2/8;缓存命中0.1/0.2,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,ernie-light-dt-1.0,ernie-light-dt-1.0,8,28,CNY,per_1M_tokens,缓存命中0.8,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,ernie-5.1,ernie-5.1,4,18,CNY,per_1M_tokens,<=32k;32k-128k为6/22,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,deepseek-v4.1-flash-1214,deepseek-v4.1-flash-1214,1,4,CNY,per_1M_tokens,空闲;高峰2/8;缓存命中0.02/0.04,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,deepseek-v4.1-flash-1017,deepseek-v4.1-flash-1017,1,4,CNY,per_1M_tokens,空闲;高峰2/8,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,deepseek-v4.1-flash,deepseek-v4.1-flash,1,4,CNY,per_1M_tokens,空闲;高峰2/8,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,deepseek-v4-pro-0813,deepseek-v4-pro-0813,4.5,13.5,CNY,per_1M_tokens,空闲;高峰9/27,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,minimax-m4,minimax-m4,5,20,CNY,per_1M_tokens,,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,glm-5.4,glm-5.4,8,28,CNY,per_1M_tokens,,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,glm-5.3,glm-5.3,8,28,CNY,per_1M_tokens,,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,glm-5.3-flash,glm-5.3-flash,0.8,2.8,CNY,per_1M_tokens,,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,glm-5.2,glm-5.2,8,28,CNY,per_1M_tokens,,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,glm-5.2-fast,glm-5.2-fast,16,56,CNY,per_1M_tokens,,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,kimi-k2.6,kimi-k2.6,6.5,27,CNY,per_1M_tokens,官方标注即将下线,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,qwen3.5-397b-a17b,qwen3.5-397b-a17b,2,16,CNY,per_1M_tokens,档位1.2/7.2~3/18;取中档,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,qwen3.5-122b-a10b,qwen3.5-122b-a10b,0.8,6.4,CNY,per_1M_tokens,,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,qwen3.5-27b,qwen3.5-27b,0.6,4.8,CNY,per_1M_tokens,,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,qwen3.5-35b-a3b,qwen3.5-35b-a3b,0.4,3.2,CNY,per_1M_tokens,,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
+qianfan,百度千帆,,unlimited-svg,unlimited-svg,2,8,CNY,per_1M_tokens,,,https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya,2026-12-18
