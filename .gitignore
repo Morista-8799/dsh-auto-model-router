@@ -1,1 +1,4 @@
-﻿.git.broken-retired/
+.git.broken-retired/
+.tmp-test-out.txt
+*.tmp
+
