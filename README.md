@@ -175,6 +175,27 @@ $DSH_HOME/auto-router/route-log.jsonl
 
 **goal 方案**：当分类器判定任务是长周期/多阶段/需分轮用不同能力（含先后依赖），会输出 `goal`（objective 文本），插件用 `ctx.goals.create()` 创建 goal，交给 DSH 原生的 goal round driver 分轮驱动。每轮的 `<goal_round>` 消息会被分类器读取，因此**每轮可重新分类、换用不同模型**，且同一会话缓存共享、顺序依赖天然成立。goal 优先于 subtasks（有 goal 时不并行拆）。
 
+
+## 官方设置页（路由模式与自定义 provider 价格）
+
+- **入口**：打开 DSH 官方 **设置 → 自动模型路由**（进入插件管理的对应插件也可编辑同一项设置）。
+- **路由目标**：**效率优先**（`efficiency`，默认，困难任务允许升级（启用）到能力更强的合适模型）或 **价格优先**（`price`，选择够用模型中最便宜的合适模型）。两种模式也继续把简单任务派给便宜模型，且都保护画图、视觉、实时和长上下文等硬能力需求。
+- **自定义价格**：按 **provider ID + 精确模型 ID** 分别填写输入价、输出价；支持 **CNY / USD**，单位为 **每百万 token**。只有 provider 与模型精确匹配的条目才会覆盖默认价格。大小写不敏感；模型比较时去掉最后一个 `/` 之前的前缀。兄弟型号或模糊子串不会匹配，不同 provider 之间绝不串价。
+- **作用范围**：这些覆盖只用于 Auto 路由的成本估算、候选排序和切换保护，不改变 provider 的真实账单，不创建 provider，也不选择新的渠道。
+- **汇率**：`USD` 按 `costEstimate.usdToCny` 折算为 CNY（默认 7.2）；这是技术配置项，需调整时可修改 cordis.patch.yml；不在前文内价格输入里混入汇率。
+- **配置形式**：页面保存 `mode` 和 volatile `customPrices[]`；不需重挂载现有路由资源。`customPrices[]` 的元素形如 `{ provider, model, currency, input, output }`，编辑、新增、待删除和待保存模式作为草稿，原子提交到 DSH 官方 Settings 服务；保存后的下一轮请求生效。草稿不完整或验证失败不会提交。多窗口同时编辑会检测到 revision 冲突，保留草稿并提供“载入已保存的值”。
+- provider 和模型候选项来自 DSH 实时目录；目录读取失败时仍可手填未注册/未列出的原始 ID。价格覆盖这类自定义记录并不意味着该 provider 已经配置出可调用的渠道。
+
+例如：
+```yaml
+customPrices:
+  - provider: tencent-cloud
+    model: hy4-flash
+    currency: CNY
+    input: 0.5
+    output: 2
+```
+
 ## 成本感知切换与价格表（维护者资产）
 
 `mode: efficiency                    # efficiency（能力优先，默认）| price（价格优先）
@@ -207,7 +228,9 @@ costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比�
 
 ## 版本
 
-插件版本 `0.3.6`。
+插件版本 `0.4.0`。
+
+**0.4.0**：新增 **DSH 官方设置 → 自动模型路由** 原生设置页（`settings.section` 与官方 Settings 配置读写，不是额外弹窗或单独应用）：可切换效率优先/价格优先；按 provider 精确模型 ID 录入 `CNY`/`USD` 每百万 token 输入、输出价，自定义价高于默认实时计费/内置价目/官方目录；支持保存与校验、草稿/移除恢复、revision 冲突保护。后端的 `mode` 和 `customPrices` 声明 `.volatile()`，保存下一轮即生效。文档中的「自定义定价只影响 Auto 路由成本估算，不改变 provider 实际结算」。同时修复自定义价格被实时计费覆盖的问题，并让末位候选价格排序使用同一价格解析链。
 
 **0.3.6**：补 **百度千帆** 19 条官方价目（ERNIE-5.5-Flash、ERNIE-Light-DT、ERNIE-5.1、DeepSeek-V4.1-Flash 1214/1017、DeepSeek-V4-Pro、GLM-5.4/5.3/5.2、Qwen3.5 系列、Kimi-K2.6、MiniMax-M4、Unlimited-SVG），来源 `cloud.baidu.com/doc/qianfan/s/wmh4sv6ya`（计费页直取，含峰谷与缓存价）。平台总数 33→34、1774→1793 条。同时把 5 家「需登录才能拿价」的平台结论写进文档：天翼云息壤（模型广场 API 可确认 **155 个模型**，但 `pricing:null`、详情/价格接口 302 到登录页）、超算互联网（Nuxt SPA，`/api/v1/mall/*` 全 404）、无问芯穹（401 需 Bearer）、302.AI（`/v1/models` 带价但需 Key）、DMXAPI（New API 面板 `/api/pricing` 返回 `AUTH_UNAUTHORIZED`）。
 

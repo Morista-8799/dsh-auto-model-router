@@ -5,7 +5,7 @@
 
 ## 0. 元信息
 
-- 目标版本：DSH `0.3.0-rc.2`（`engines.dsh: "^0.3.0-rc.2"`），Desktop profile
+- 目标版本：DSH `0.3.0-rc.2+`（`engines.dsh: "^0.3.0-rc.2"`），Desktop profile（本机实测安装0.3.0-rc.4）
 - 仓库：`Morista-8799/dsh-auto-model-router`（GitHub public），安装 spec `github:Morista-8799/dsh-auto-model-router`
 - 源码工作区：`D:\Workplace\数据库维护模式\dsh-auto-model-router\`
 - 已安装到 profile：`D:\Yiduo\dsh_home_dev\profiles\desktop\node_modules\dsh-auto-model-router\`
@@ -16,7 +16,10 @@
 
 | 文件 | 作用 |
 |---|---|
-| `index.js` | 全部逻辑：Config schema、常量与标签表、分类器、成本感知、adapter、诊断日志 |
+| `index.js` | 全逻辑：Config schema、常量与标签表、分类器、成本感知、adapter、诊断日志；其为 mode/customPrices 绑定动态的 DSH Volatile 引用 |
+| `client.js` | 原生 UI（无编译环境）；`dsh.client` 模块工厂，官方 Settings 的 `settings.section`、`locale`、`configForms.get(ENTRY)` 与模型目录；一个订阅源 store 加稳定 actions，设置页自定义 provider 价格，模式/价格表统一原子保存，revision 冲突保留草稿 |
+| `tests/client-settings.test.mjs` | 不渲染 DOM，直接运行真实客户端模块工厂，验证 Hook store、异步 mirror 接受值、模式与价格保存、已有条目改/删/撤销、校验和并发防护 |
+| tests/orchestration-mock.mjs | 供应链路由回归；验证按 provider 精确价格、大小写 insensitive id、Currencies 折算、动态 volatile、tag 模型候选排序和各种 fallbacks |
 | `prices.js` | 由 CSV 生成的紧凑价格表（维护者资产，`lookupPrice()` + provider 别名映射） |
 | `provider-models-prices.csv` | 维护者价格源（77 行、14 provider），改价/加模型改这里 → 重新生成 `prices.js` → 发新版本 |
 | `cordis.patch.yml` | bundle patch，含全部运行时配置（tags/classifier/switching/diagnostics 等） |
@@ -37,7 +40,7 @@
 5. **能力标签（domain × 特性），不是"简单用小模型、复杂用大杯**：`pickTag()` 优先级 = 特性 feature（drawing > image > realtime > cheap-batch > long-context）> domain 标签（coding fast/deep、reasoning、writing、tool、general）。**初衷原话："不同的大模型擅长的方向不同，所以不同的活交给不同的大模型干。"**
 6. **按通道自适应**：`resolveModelInChannel()` 读 `ctx.llm.listModels(所选通道)`，标签的模式串在该通道实际提供的模型里匹配；**版本感知**（1214 > 1017）、**精确 id 优先**（pattern `hy4` 不误命中 `hy4-flash`）、**高价变体排除**（`PREMIUM_SPEED` 排除 flashx/highspeed/ultraspeed/turbo，仅 `realtime` 标签允许）。
 7. **只自动选 `reasoningEffort`**（目标模型声明支持才设，否则取最高声明档位/省略）。`temperature`/`maxTokens`/`stop` 不碰——DSH 无受支持的每轮覆盖 API（用户："它应该是不想让用户自己动，所以我也不动"）。
-8. **成本感知切换 + 维护者价格表**：同为插件内置（`prices.js`，维护者资产，**不暴露给用户配置**）；调价/模型更新 → 改 CSV → 重新生成 → push 新版本，用户升级即可。软依赖 `dsh-cost-meter`（`priceService: true` 时优先读实时价，未装也能跑）。切换规则：同档/收益不足不切（护缓存），sticky 窗口防横跳，跨 provider 切换惩罚加倍。
+8. **成本感知切换 + 价格来源分层（2026-12-18 设置页扩展）**：内置 `prices.js` 是维护者底表；实时 `dsh-cost-meter` 与官方目录是默认回退来源。按用户本轮需求，官方设置页可录入 provider 专属自定义输入/输出价；同 provider + 裸模型 ID 精确匹配时优先；不改生成表。手填 provider 不创建新渠道，也不改变实际账单。软依赖 `dsh-cost-meter`（`priceService: true` 时优先读实时价，未装也能跑）。切换规则（硬能力保护、sticky、缓存收益阈值）保留。
 9. **幽灵模型 / key 权限容错**：provider 列出但已下线（如小米曾留 Mimo-V2.5）、或 key 的"可访问模型范围"不含某模型（TokenHub 403002，UI 误报"API 密钥无效"）→ `isUnavailable()` 判定 → 加入本会话黑名单 → 自动换候选模型重试（最多 `maxModelRetries`）。限流/鉴权/服务端错误不换。
 10. **辅助请求（purpose）跳过分类**：DSH 内部调用（session-title、wiki recall）带 `purpose`，直接走通道里 `@cheap-batch` 的便宜模型，记 `aux` 日志；失败优雅降级，不中止会话。
 11. **承接上文的短指令**：分类器输入附最近几条**真正用户消息**的摘要；`clarity=low` + 短 + 非高难度 → `follow-up` 沿用上一轮真实模型（语义正确 + 护缓存）。
@@ -167,6 +170,15 @@
 - `node --check index.js`，真实 Config schema 在本机 schemastery 校验（orchestration 默认值）。`tests/orchestration-mock.mjs` 用少量 DSH mock seams 加载**真实 index.js**，零网络验证 goal 创建、goal 当前阶段、pre-step 分类缓存、显式真实子模型和聚合输出；测试关闭诊断，不向真实日志造假会话。
 - 每次改代码后：`node --check`（用 Electron `ELECTRON_RUN_AS_NODE=1`）、Config schema 实测、标签解析 probe、commit + push + `remove_bundle`/`install_bundle` 重装；**必须开新会话**（旧 agent 内存里是旧代码）。
 - 安装结果看 `application: applied`；better-sidebar 的 `ERR_PACKAGE_PATH_NOT_EXPORTED` 警告是既有问题，与本插件无关。
+
+## 9.2 路由设置页（2026-12-18）
+
+- **0.4.0 设置页**：`client.js` 通过 `dsh.client` 的 `./client` 工厂成为浏览器插件；用 DSH 的官方 `settings.section`（id `auto-router`，顺序75）在原生 **设置** 显示。标题、提示和校验用插件私有 locale namespace；`en`/`zh` 成对。不创建第二套 React、DOM 壳或传输。
+- **官方表单**：页面以 `ctx.configForms.get(ENTRY)` 读配置；`settings.section` 的注入 `hooks.autoRouterSettings` 被 renderer 绑定为 `useAutoRouterSettings` selector hook。其余 `actions` 稳定；控制器维护本地草稿，只有保存时用官方 configForms 的 revision-fenced `mutate` 持久化。
+- **价格域**：`mode` 与 `customPrices` 为原生 `.volatile()` 字段。`bindLiveSettings()` 在每次选择/取价时读 `Volatile.get()`，不在启动时冻结。`resolvePrice()` **同 provider + 同裸模型 ID 的自定义价 > 实时计费 > 内置 CSV 表 > 官方目录**。不同的 provider 或兄弟型号不会串价；末位排序同样使用 resolvePrice；USD 用 `costEstimate.usdToCny` 折算。
+- **保存边界**：只写 mode 与 customPrices 两字段；新增价须完整才可保存。修改/移除是草稿；移除保存前可撤销；重试、重连不清草稿/已有价格；有待保存草稿且 Host revision 变化时锁住编辑并保留草稿，提供“载入已保存的值”。
+- **核对**：本机已读安装 DSH `0.3.0-rc.4` 的 settings、locale、renderer 与 models catalog API，真实 schemastery `.volatile()` 在 `tests/config-schema.mjs` 通过；另测模型事件 `llm/models-updated`，不为设置文档事件重读目录。
+- **已跑的测试**：`tests/orchestration-mock.mjs` 测价格覆盖/隔离、币种、动态 volatile、标准路由回归；`tests/orchestration-mock.mjs` 需用本机 Electron ASAR runtime（Node 普通安装看不到 app.asar 内的 schemastery）。`tests/client-settings.test.mjs` 通过真实 Client 工厂+带 revision 的模拟 configForm 测 Hook store、模式保存、价格保存/修改/USD、手动 provider、校验、移除/恢复、冲突和重连。**桌面当前窗口无可用画面，且本会话的 plugin_manager 请求未返回，未声称已安装、热重载或实际视觉验收**。
 
 ## 10. 发布状态
 

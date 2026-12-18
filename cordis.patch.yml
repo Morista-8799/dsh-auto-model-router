@@ -11,6 +11,13 @@
         #          真正最便宜的那个赢。
         # 硬能力需求（drawing/visual/realtime/long-context）两种模式都不让步。
         mode: efficiency
+        # 成本感知价格覆盖（也可在 DSH 设置 → 自动模型路由里录入）：
+        # customPrices:
+        #   - provider: tencent-cloud
+        #     model: hy4-flash
+        #     currency: CNY
+        #     input: 0.5      # 每百万 token
+        #     output: 2
         classifier:
           provider: tencent-cloud
           model: hy4-flash

@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
 const z = new Proxy(function () {}, {
-  get: (_target, prop) => prop === 'default' ? (value) => value : () => z,
+  get: (_target, _prop) => () => z,
   apply: () => z,
 })
 
@@ -80,11 +80,11 @@ Error.prepareStackTrace = (error, frames) => `${error.name}: ${error.message}\n`
 source = source.replaceAll(/^import \{([^}]+)\} from '([^']+)'$/gm,
   (_line, names, specifier) => `const {${names}} = globalThis.__orchestratorMocks[${JSON.stringify(specifier)}]`)
 source = source.replaceAll(/^import ([\w$]+) from '([^']+)'$/gm,
-  (_line, name, specifier) => `const ${name} = globalThis.__orchestratorMocks[${JSON.stringify(specifier)}].default`)
+  (_line, name, specifier) => `const ${name} = globalThis.__orchestratorMocks[${JSON.stringify(specifier)}]?.default ?? globalThis.__orchestratorMocks[${JSON.stringify(specifier)}]`)
 globalThis.__orchestratorMocks = mocks
 // Test-only imports of pure helpers, appended to the in-memory source rather
 // than leasing internal wrappers into the actual plugin package's API.
-source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags, isUnavailable as __testIsUnavailable, isExcludedModel as __testIsExcludedModel, normalizeModelId as __testNormalizeModelId, pickTag as __testPickTag, orderAttempts as __testOrderAttempts, isNonChat as __testIsNonChat, familyKey as __testFamilyKey, resolveConfig as __testResolveConfig, lookupPrice as __testLookupPrice }'
+source += '\nexport { versionOf as __testVersionOf, resolveModelInChannel as __testResolveModelInChannel, DEFAULT_TAGS as __testDefaultTags, isUnavailable as __testIsUnavailable, isExcludedModel as __testIsExcludedModel, normalizeModelId as __testNormalizeModelId, pickTag as __testPickTag, orderAttempts as __testOrderAttempts, resolvePrice as __testResolvePrice, bindLiveSettings as __testBindLiveSettings, lookupCustomPrice as __testLookupCustomPrice, normalizeCustomPrices as __testNormalizeCustomPrices, decideWithCost as __testDecideWithCost, isNonChat as __testIsNonChat, familyKey as __testFamilyKey, resolveConfig as __testResolveConfig, lookupPrice as __testLookupPrice }'
 let plugin
 try {
   plugin = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
@@ -121,6 +121,7 @@ let preStep
 const context = {
   on: () => {},
   effect: () => () => {},
+  inject: (_services, fn) => fn({ effect: callback => callback(), settings: { configure: () => () => {} } }),
   get(name) {
     if (name === 'goals') return goalState
     if (name === 'subagents') return {
@@ -811,6 +812,37 @@ assert.equal(plugin.__testResolveConfig({ mode: 'bogus' }).mode, 'efficiency', '
 assert.equal(plugin.__testFamilyKey('deepseek-v4.1-flash-1017'), 'deepseek-v4.1-flash')
 assert.equal(plugin.__testFamilyKey('deepseek-v4.1-flash-1214'), 'deepseek-v4.1-flash')
 assert.notEqual(plugin.__testFamilyKey('hy4'), plugin.__testFamilyKey('hy4-flash'), 'a sibling tier is not a version of the same model')
+
+// --- Regression: official volatile settings update in-process routing ---
+let liveMode = 'efficiency'
+let livePriceRows = [{ provider: 'tencent-cloud', model: 'deepseek-v4.1-flash-1214', currency: 'CNY', input: 0.01, output: 0.02 }]
+const dynamicConfig = plugin.__testBindLiveSettings(plugin.__testResolveConfig({}), {
+  mode: { get: () => liveMode },
+  customPrices: { get: () => livePriceRows },
+})
+assert.equal(dynamicConfig.mode, 'efficiency')
+liveMode = 'price'
+assert.equal(dynamicConfig.mode, 'price', 'saved objective applies on the next access')
+assert.equal(dynamicConfig.customPrices.length, 1)
+livePriceRows = [{ provider: 'tencent-cloud', model: 'deepseek-v4.1-flash-1214', currency: 'USD', input: 0.02, output: 0.03 }]
+assert.equal(dynamicConfig.customPrices[0].currency, 'USD', 'saved price rows are re-read, not stale startup copies')
+const overrideConfig = plugin.__testResolveConfig({ customPrices: [
+  { provider: 'tencent-cloud', model: 'deepseek-v4.1-flash-1214', currency: 'CNY', input: 0.01, output: 0.02 },
+] })
+assert.notEqual(plugin.__testResolvePrice(overrideConfig, 'other-provider', 'deepseek-v4.1-flash-1214')?.source, 'custom', 'provider names never cross-match custom prices')
+assert.equal(plugin.__testResolvePrice(overrideConfig, 'tencent-cloud', 'deepseek-v4.1-flash-1017')?.source, undefined, 'other model siblings retain their own price')
+assert.equal(plugin.__testResolvePrice(overrideConfig, 'tencent-cloud', 'deepseek-v4.1-flash-1214')?.source, 'custom', 'exact provider/model price has priority')
+assert.equal(plugin.__testResolvePrice(overrideConfig, 'TENCENT-CLOUD', 'provider/DeepSeek-V4.1-Flash-1214')?.source, 'custom', 'case-insensitive prefix-aware bare-id match')
+assert.equal(plugin.__testResolvePrice(overrideConfig, 'tencent-cloud', 'deepseek-v4.1-flash-1214', {models:{'deepseek-v4.1-flash-1214':{input:99,output:99,currency:'CNY'}}})?.input, 0.01, 'custom prices outrank live cost-meter entries')
+livePriceRows = [{ provider: 'tencent-cloud', model: 'deepseek-v4.1-flash-1214', currency: 'USD', input: 0.01, output: 0.02 }]
+assert.ok(Math.abs(plugin.__testResolvePrice(dynamicConfig, 'tencent-cloud', 'deepseek-v4.1-flash-1214').input - 0.072) < 1e-12, 'USD normalizes to CNY with configured exchange rate')
+const customCandidates = plugin.__testResolveConfig({customPrices: [
+  {provider: 'test', input: 0.1, output: 0.2, model: 'old', currency: 'CNY'},
+]})
+assert.equal(plugin.__testResolvePrice(customCandidates, 'test', 'old').source, 'custom', 'brand-new provider with no built-in price gains a usable estimate')
+assert.equal(plugin.__testLookupCustomPrice(customCandidates, 'test', 'total'), null, 'substring-matching is not a price lookup')
+assert.notEqual(plugin.__testResolvePrice(customCandidates, 'test', 'mismatch')?.source, 'custom', 'unrelated model does not use custom price')
+console.log('PASS: custom price exact identities, CNY/USD normalization and volatile settings verified.')
 
 // --- Regression: a model must never be billed at a SIBLING model's price ---
 const realPrices = await import('../prices.js')

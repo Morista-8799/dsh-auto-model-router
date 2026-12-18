@@ -202,7 +202,16 @@ export const Config = z.object({
   //     (third-party channels price 1017 < 1214 for the same flash generation).
   // Hard capability needs (drawing/visual/realtime/long-context) are never
   // traded away in either mode.
-  mode: z.union([z.const('efficiency'), z.const('price')]).default('efficiency'),
+  mode: z.union([z.const('efficiency'), z.const('price')]).default('efficiency').volatile(),
+  // User-owned provider prices. A top-level volatile field is exposed by DSH's
+  // settings service while its nested model entries remain independently editable.
+  customPrices: z.array(z.object({
+    provider: z.string().min(1).max(120),
+    model: z.string().min(1).max(240),
+    currency: z.union([z.const('CNY'), z.const('USD')]).default('CNY'),
+    input: z.number().min(0).max(1e7),
+    output: z.number().min(0).max(1e7),
+  })).default([]).volatile(),
   // Cost-aware switching (maintainer-owned price table from prices.js).
   costAware: z.boolean().default(true),
   switching: z.object({
@@ -251,6 +260,37 @@ function clampInt(value, min, max, fallback) {
   return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.trunc(n))) : fallback
 }
 
+/** A user-owned price identity: no substring or cross-provider matching. */
+function normalizeCustomPrices(input) {
+  if (!Array.isArray(input)) return []
+  const entries = new Map()
+  for (const item of input) {
+    const provider = String(item?.provider ?? '').trim()
+    const model = String(item?.model ?? '').trim()
+    const currency = item?.currency === 'USD' ? 'USD' : 'CNY'
+    const inputPrice = Number(item?.input)
+    const outputPrice = Number(item?.output)
+    if (!provider || !model || !Number.isFinite(inputPrice) || !Number.isFinite(outputPrice)
+        || inputPrice < 0 || outputPrice < 0) continue
+    entries.set(provider.toLowerCase() + '\0' + normalizeModelId(model), {
+      provider, model, currency, input: inputPrice, output: outputPrice,
+    })
+  }
+  return [...entries.values()]
+}
+
+/** Convert a user override to CNY, leaving unmatched entries to normal sources. */
+function lookupCustomPrice(config, provider, modelId) {
+  const model = normalizeModelId(modelId)
+  for (const item of config.customPrices ?? []) {
+    if (String(item.provider).trim().toLowerCase() !== String(provider).trim().toLowerCase()) continue
+    if (normalizeModelId(item.model) !== model) continue
+    const rate = item.currency === 'USD' ? config.costEstimate.usdToCny : 1
+    return { input: item.input * rate, output: item.output * rate, live: false, source: 'custom' }
+  }
+  return null
+}
+
 function resolveConfig(raw) {
   const c = raw ?? {}
   const candidates = (Array.isArray(c.classifier?.candidates) && c.classifier.candidates.length)
@@ -280,6 +320,7 @@ function resolveConfig(raw) {
       outputTokens: clampInt(c.costEstimate?.outputTokens, 0, 1e7, 2000),
       usdToCny: (typeof c.costEstimate?.usdToCny === 'number' && c.costEstimate.usdToCny > 0) ? c.costEstimate.usdToCny : 7.2,
     },
+    customPrices: normalizeCustomPrices(c.customPrices),
     priceService: c.priceService !== false,
     retryOnUnavailable: c.retryOnUnavailable !== false,
     maxModelRetries: clampInt(c.maxModelRetries, 0, 5, 3),
@@ -499,7 +540,7 @@ function resolveModelInChannel(config, provider, spec, availableIds, options = u
         return (input + output) * (assumed / 1e6)
       }
       const priced = effectivePool
-        .map(id => ({ id, cost: toCny(lookupPrice(provider, id) || resolveByModelId(id)) }))
+        .map(id => ({ id, cost: resolvePrice(config, provider, id, options?.livePrices)?.perTurn ?? null }))
         .filter(x => x.cost !== null)
         .sort((a, b) => a.cost - b.cost)
       if (priced.length) return priced[0].id
@@ -720,10 +761,10 @@ function chooseChildRoute(allowedRoutes, config, targetProvider, tag, availableI
  * channel serves it. Returns null when unknown.
  */
 function resolvePrice(config, provider, modelId, livePrices) {
-  let entry = null
+  let entry = lookupCustomPrice(config, provider, modelId)
   // live cost-meter: getState().config.prices.models is keyed by model id,
   // .providers[provider].models is provider-scoped. Shape is normalized loosely.
-  if (config.priceService && livePrices) {
+  if (!entry && config.priceService && livePrices) {
     const perProvider = livePrices?.providers?.[provider]?.models?.[modelId]
     const global = livePrices?.models?.[modelId]
     const raw = perProvider || global
@@ -932,8 +973,30 @@ function orderAttempts(config, tagSpec, primaryModel, candidatePool, provider) {
   return ordered
 }
 
+function bindLiveSettings(config, rawConfig) {
+  const initial = { mode: config.mode, customPrices: config.customPrices }
+  const get = key => {
+    const field = rawConfig?.[key]
+    if (field && typeof field.get === 'function') {
+      try { return field.get() } catch { return initial[key] }
+    }
+    return field ?? initial[key]
+  }
+  Object.defineProperty(config, 'mode', {
+    enumerable: true, configurable: true,
+    get: () => get('mode') === 'price' ? 'price' : 'efficiency',
+  })
+  Object.defineProperty(config, 'customPrices', {
+    enumerable: true, configurable: true,
+    get: () => normalizeCustomPrices(get('customPrices')),
+  })
+  return config
+}
+
 export function apply(ctx, rawConfig) {
-  const config = resolveConfig(rawConfig)
+  // DSH supplies Volatile references for our two editable fields. Routing reads
+  // them on every decision; resolving once here would retain pre-save choices.
+  const config = bindLiveSettings(resolveConfig(rawConfig), rawConfig)
   if (!config.enabled) return
   // Capture the SERVICES during the live apply, not `ctx.llm` back over the
   // context on every future step. Cordis can resolve to an inactive service
@@ -1744,4 +1807,9 @@ export function apply(ctx, rawConfig) {
     }
     agentDisposers.clear()
   }, 'auto-router.orchestration()')
+
+  // The bundle supplies its own page; DSH still owns persistence and writes.
+  ctx.inject(['settings'], (child) => {
+    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
+  })
 }
