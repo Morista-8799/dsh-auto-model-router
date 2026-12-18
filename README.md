@@ -187,7 +187,7 @@ costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比�
 - 目标更贵：仅当难度确实高（4–5）才切（能力优先）。
 - 切换后有 `stickyTurns` 粘滞窗口，防止在两档之间来回横跳反复清缓存。
 
-价格来自插件内置的 `prices.js`（由 [`provider-models-prices.csv`](provider-models-prices.csv) 生成，**1669 行、33 个 provider**）。完整清单与取价方式见 [`docs/llm-api-platforms.md`](docs/llm-api-platforms.md)：DeepSeek 官方 / 阶跃 StepFun / OpenAI / Anthropic / Google Gemini / xAI Grok / Mistral / 腾讯云 TokenHub / 智谱 / 小米 MiMo / MiniMax 开放平台 / 算桥 / 硅基流动 / 阿里云百炼 / 火山方舟 / PPIO 派欧云 / 华为云 MaaS / 七牛云 / OpenRouter / Requesty / DeepInfra / OhMyGPT / Novita / LLM7 / Venice AI / Chutes / SambaNova / Together / Fireworks / AIHubMix / Kimi 开放平台。每条记录都带 `source` 与 `data_date`，来源是各厂商公开的定价文档，可回溯。**这是维护者资产，不暴露给用户配置**：模型更新或调价时，维护者改 CSV → 重新生成 prices.js → 发新版本，用户升级插件即可。若用户装了 `dsh-cost-meter`，`priceService: true` 时优先读它的实时价格（软依赖，未安装不影响）。
+价格来自插件内置的 `prices.js`（由 [`provider-models-prices.csv`](provider-models-prices.csv) 生成，**1669 行、33 个 provider**）。完整清单与取价方式见 [`docs/llm-api-platforms.md`](docs/llm-api-platforms.md)，跨平台价格排序见 [`docs/model-price-ranking.md`](docs/model-price-ranking.md)：DeepSeek 官方 / 阶跃 StepFun / OpenAI / Anthropic / Google Gemini / xAI Grok / Mistral / 腾讯云 TokenHub / 智谱 / 小米 MiMo / MiniMax 开放平台 / 算桥 / 硅基流动 / 阿里云百炼 / 火山方舟 / PPIO 派欧云 / 华为云 MaaS / 七牛云 / OpenRouter / Requesty / DeepInfra / OhMyGPT / Novita / LLM7 / Venice AI / Chutes / SambaNova / Together / Fireworks / AIHubMix / Kimi 开放平台。每条记录都带 `source` 与 `data_date`，来源是各厂商公开的定价文档，可回溯。**这是维护者资产，不暴露给用户配置**：模型更新或调价时，维护者改 CSV → 重新生成 prices.js → 发新版本，用户升级插件即可。若用户装了 `dsh-cost-meter`，`priceService: true` 时优先读它的实时价格（软依赖，未安装不影响）。
 
 ## 模型与价格依据
 
@@ -207,7 +207,9 @@ costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比�
 
 ## 版本
 
-插件版本 `0.3.4`。
+插件版本 `0.3.5`。
+
+**0.3.5**：新增 [`docs/model-price-ranking.md`](docs/model-price-ranking.md)——**跨平台价格排序**。统一折算成人民币、按插件同款「每轮 20k 输入 + 2k 输出」口径算出每轮成本，对 186 个在多平台出现的模型家族排序，并给出主流型号的最便宜/最贵平台与价差。关键发现：同一模型跨平台可差 1–17 倍（`glm-5.3` OpenRouter ¥0.030 vs SambaNova ¥0.530），但旗舰档价差只有 1.0–1.4 倍（都按刊例转售）；真正有价差的是中间档。同时做了**全平台价格一致性体检**（各家价 vs 官方价取中位数）：多数平台为 1.000–1.03 倍，算桥 0.70（真实折扣）、硅基流动 2.00（自有定价）、**LLM7 仅 0.25 倍且 41 个家族报全场最低，判定为计价口径不同，已从排序中剔除并在文档中标注**。
 
 **0.3.4**：补齐海外官方厂商与遗漏的国内厂商价目（26 家 / 1643 条 → **33 家 / 1774 条**）：增 **xAI Grok** 7 条（`docs.grok.com/developers/pricing.md`）、**Mistral AI** 15 条（`docs.mistral.ai/llms/inference/pricing/llms.txt`）、**Perplexity Orchestrator** 52 条（`docs.perplexity.ai/docs/orchestrator/models.md`，含 openai/anthropic/google 等带前缀 id）：**OpenAI** 24 条（Standard 档全量，含长上下文价）、**Anthropic Claude** 21 条（Fable/Mythos/Opus/Sonnet/Haiku 全系 API id）、**Google Gemini** 4 条、**阶跃 StepFun** 6 条（官方 `pricing/details.md`）；Kimi 从 USD 二手价改为**官方人民币原价**（k3.1-pro ¥13/68、highspeed ¥26/136、k3 ¥20/100），并与腾讯云刊例交叉验证一致。注册 `openai`/`anthropic`/`claude`/`gemini`/`kimi`/`moonshot`/`stepfun` 等 provider 别名。CSV 同步到 1669 行。仍全部通过官方 `.md` 原文取价，未使用浏览器。
 
