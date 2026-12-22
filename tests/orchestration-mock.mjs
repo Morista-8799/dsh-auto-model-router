@@ -207,7 +207,7 @@ const next = async () => ({ kind: 'enter', messages: [] })
 // fan-out and no bespoke cap.
 const original = msg('human-1', 'user', 'user', 'Do architecture, then SVG, then prose, then save files.')
 classifierResponses.push({
-  domain: 'coding', difficulty: 5, features: ['drawing'], effort: 'max',
+  domain: 'coding', difficulty: 5, clarity: 'high', features: ['drawing'], effort: 'max',
   goal: 'Do architecture, then SVG, then prose, then save files.', subtasks: [],
 })
 let result = await preStep({
@@ -220,6 +220,79 @@ assert.equal(result.kind, 'enter')
 assert.ok(goalState.value, 'goal created by pre-step')
 assert.equal(goalState.createRequests[0].maxGoalRounds, 8, 'auto-created goals are capped against unattended spending')
 assert.equal(activations.length, 0, 'a goal must not be run as parallel subtasks')
+assert.equal(goalState.createRequests.length, 1)
+
+// A completed goal must NOT be recreated for the same user turn/key on a
+// later agent step. That reset roundsStarted to 0 and drove the finished
+// objective forever. This is the exact loop observed in session-68d07cd0.
+goalState.value = { ...goalState.value, phase: 'complete' }
+classifierResponses.push({
+  domain: 'coding', difficulty: 5, clarity: 'high', features: ['drawing'], effort: 'max',
+  goal: 'Do architecture, then SVG, then prose, then save files.', subtasks: [],
+})
+classifierCalls = classifierResponses.length - 1
+await preStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent,
+  messages: [original],
+  signal: new AbortController().signal,
+}, next)
+assert.equal(goalState.createRequests.length, 1, 'a completed goal is not recreated for the same user task')
+
+// A genuinely new user task still gets its own goal; the guard is per task,
+// not a session-wide ban.
+const nextTask = msg('human-next', 'user', 'user', 'Now audit the saved files and write a release note.')
+classifierResponses.push({
+  domain: 'coding', difficulty: 4, clarity: 'high', features: [], effort: 'high',
+  goal: 'Audit the saved files, then write the release note.', subtasks: [],
+})
+classifierCalls = classifierResponses.length - 1
+await preStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent,
+  messages: [nextTask],
+  signal: new AbortController().signal,
+}, next)
+assert.equal(goalState.createRequests.length, 2, 'a new user task can still create its own goal')
+
+// A goal continuation round belongs to the existing goal. Even if the
+// classifier proposes a goal there, the plugin must not mint a replacement.
+goalState.value = { ...goalState.value, phase: 'complete' }
+const beforeContinuationCreates = goalState.createRequests.length
+classifierResponses.push({
+  domain: 'reasoning', difficulty: 4, clarity: 'high', features: [], effort: 'high',
+  goal: 'Replace the active goal from a continuation round.', subtasks: [],
+})
+classifierCalls = classifierResponses.length - 1
+const continuationGoalRound = msg('goal-round-recreate', 'user', 'goal', '<goal_round>Objective: keep working</goal_round>', {
+  goalId: 'goal-1', revision: 1, round: 2,
+})
+await preStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent,
+  messages: [original, continuationGoalRound],
+  signal: new AbortController().signal,
+}, next)
+assert.equal(goalState.createRequests.length, beforeContinuationCreates,
+  'a goal continuation round never creates a replacement goal')
+
+// Medium/low clarity means the request is semantically ambiguous. The
+// classifier may guess at a goal, but the plugin must keep it as a normal turn.
+const vague = msg('human-vague', 'user', 'user', '帮我看看这个东西，可能以后再说')
+classifierResponses.push({
+  domain: 'general', difficulty: 2, clarity: 'low', features: [], effort: 'low',
+  goal: 'Investigate this thing, then discuss later steps.', subtasks: [],
+})
+classifierCalls = classifierResponses.length - 1
+const vaguelyBefore = goalState.createRequests.length
+await preStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent,
+  messages: [vague],
+  signal: new AbortController().signal,
+}, next)
+assert.equal(goalState.createRequests.length, vaguelyBefore,
+  'a vague request is not allowed to auto-create a goal')
 
 // The next goal round carries the previous assistant's report. The input to
 // the classifier must be phase-aware, not just the full objective again.

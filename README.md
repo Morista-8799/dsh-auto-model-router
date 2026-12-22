@@ -175,6 +175,13 @@ $DSH_HOME/auto-router/route-log.jsonl
 
 **goal 方案**：当分类器判定任务是长周期/多阶段/需分轮用不同能力（含先后依赖），会输出 `goal`（objective 文本），插件用 `ctx.goals.create()` 创建 goal，交给 DSH 原生的 goal round driver 分轮驱动。每轮的 `<goal_round>` 消息会被分类器读取，因此**每轮可重新分类、换用不同模型**，且同一会话缓存共享、顺序依赖天然成立。goal 优先于 subtasks（有 goal 时不并行拆）。
 
+自动 goal 的防误触发/防环路约束：
+- 只有 `clarity=high` 且是当前真实用户任务（非 goal 续跑轮）才会创建；语义不明的请求不会被强推成 goal。
+- “先讨论、先写方案、以后再说”这类带暂停门/延后意图的请求，分类器输出 `goal=null`，按普通单轮处理。
+- 同一个用户任务最多创建一次 goal（换通道也不重建）；goal 标记 complete 后，同一任务的后续 agent step 不会再次创建（否则会把 `roundsStarted` 重置为 0，导致已完成目标被无限重跑）。
+- goal 续跑轮（`<goal_round>`）一律不再提议新 goal，避免覆盖当前 goal。
+- 被跳过的原因会记录为诊断事件 `goal-skip`。
+
 
 ## 官方设置页（路由模式与自定义 provider 价格）
 
@@ -228,7 +235,9 @@ costAware: true` 时，插件不只按 domain/difficulty 选模型，还会比�
 
 ## 版本
 
-插件版本 `0.4.0`。
+插件版本 `0.4.1`。
+
+**0.4.1**：修复自动 goal 的重复创建循环。分类器仅在 `clarity=high` 且为用户当前真实任务时允许输出 goal；`goal_round` 续跑轮永远不再提议新 goal；“先讨论/以后再说”类延后门请求不再被自动升级成多轮 goal；同一用户任务在同一通道只创建一次，goal 标记 complete 后同一任务的后续 step 不会再创建（此前会把 `roundsStarted` 重置为 0，导致已完成目标反复重跑）。新增 `goal-skip` 诊断事件。mock 测试覆盖：已完成 goal 不复建、续跑轮不复建、低清晰度请求不建 goal。
 
 **0.4.0**：新增 **DSH 官方设置 → 自动模型路由** 原生设置页（`settings.section` 与官方 Settings 配置读写，不是额外弹窗或单独应用）：可切换效率优先/价格优先；按 provider 精确模型 ID 录入 `CNY`/`USD` 每百万 token 输入、输出价，自定义价高于默认实时计费/内置价目/官方目录；支持保存与校验、草稿/移除恢复、revision 冲突保护。后端的 `mode` 和 `customPrices` 声明 `.volatile()`，保存下一轮即生效。文档中的「自定义定价只影响 Auto 路由成本估算，不改变 provider 实际结算」。同时修复自定义价格被实时计费覆盖的问题，并让末位候选价格排序使用同一价格解析链。
 

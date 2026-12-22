@@ -568,8 +568,8 @@ function classifierSystemPrompt() {
     'generative: true ONLY if this turn asks to CREATE new drawing/code content NOW; false for extracting/downloading/copying/verifying existing assets, saving/writing/moving an already-specified artifact, quoting prior constraints, or referring to previous work.',
     `features (0+ of ${FEATURES.join(', ')}): image=understand an attached image; drawing=CREATE A NEW SVG/UI/chart/icon by writing code NOW (NOT drawing: extracting, downloading, copying, renaming or verifying existing icon/image files — those are cheap file operations even when the files are icons; NOT drawing: saving/writing/moving an already-specified SVG, quoting constraints, or referring to a previous drawing); long-context=large docs; realtime=fast interactive; cheap=bulk/offline.`,
     `subtasks: if the request contains MULTIPLE independent deliverables that would benefit from different models, list each as {"label":"short","domain":"${DOMAINS.join('|')}","features":[],"difficulty":1-5,"prompt":"SELF-CONTAINED instruction for a child agent that has NO access to this conversation"}. Otherwise []. A single task => [].`,
-    'goal: if the request is a LONG-RUNNING / MULTI-STAGE objective, or contains several tasks that must be done in DIFFERENT ROUNDS with DIFFERENT capabilities (including sequential dependencies where a later part needs an earlier result), output a single objective string describing the WHOLE objective with its stages. Otherwise null. A goal takes precedence over subtasks: set "subtasks":[] when goal is set.',
-    'In a "[Goal continuation, round N]" message, classify ONLY the CURRENT PHASE implied by the previous-round progress report (what was already completed and what should happen NEXT), not by keywords anywhere else in the objective. Other keywords (画一张 SVG / Rust 架构 / 写发布说明 ...) appearing in the full objective are context only and MUST NOT drive the current round domain or features.',
+    'goal: ONLY for a concrete, unambiguous LONG-RUNNING / MULTI-STAGE objective that the user explicitly authorizes executing now, where several tasks must be done in DIFFERENT ROUNDS with DIFFERENT capabilities (including sequential dependencies where a later part needs an earlier result). Output a single objective string describing the WHOLE objective with its stages. Otherwise null. A goal takes precedence over subtasks: set "subtasks":[] when goal is set. NEVER emit a goal when clarity is not "high"; for exploratory or vague requests; when the user asks to plan, discuss, confirm, pause, or wait before later work; when later work is explicitly deferred to another time ("not now", "先写成 Schema", "讨论清楚再跑回归"); or when later stages depend on choices the user has not yet made. Those requests get goal=null and are classified as normal single-turn work: a discussion gate or deferral is NOT authorization for autonomous later rounds.',
+    'In a "[Goal continuation, round N]" message, classify ONLY the CURRENT PHASE implied by the previous-round progress report (what was already completed and what should happen NEXT), not by keywords anywhere else in the objective. Other keywords (画一张 SVG / Rust 架构 / 写发布说明 ...) appearing in the full objective are context only and MUST NOT drive the current round domain or features. A goal continuation round already belongs to an existing goal: ALWAYS return goal=null; never propose a new or replacement goal from a continuation round.',
     'Judge ONLY the supplied task text. Do not answer it.',
     'When you emit a goal, ALSO classify ONLY STAGE 1 (what can be done in this very turn). A goal whose stages differ in capability (e.g. "fetch the official icons, then design new ones") must make THIS turn cheap retrieval: stage 2\'s drawing capability belongs to a later goal round, never to this turn\'s features/effort.',
   ].join('\n')
@@ -1702,7 +1702,7 @@ export function apply(ctx, rawConfig) {
         const classificationMessages = [...history, ...payload.messages]
         let state = sessionState.get(sessionId)
         if (!state) {
-          state = { turn: 0, lastSwitchTurn: undefined, current: null, pending: undefined }
+          state = { turn: 0, lastSwitchTurn: undefined, current: null, pending: undefined, goalKey: undefined, goalChannel: undefined }
           sessionState.set(sessionId, state)
         }
         state.pending = undefined
@@ -1738,13 +1738,39 @@ export function apply(ctx, rawConfig) {
         // round can pick a different model. Shared conversation => cache stays.
         const goalService = config.orchestration.useGoal ? ctx.get('goals') : undefined
         const existingGoal = goalService?.get(payload.agent)
-        if (config.orchestration.enabled && classification?.goal && goalService
-            && (!existingGoal || existingGoal.phase === 'complete')) {
+        // Auto-goal is a one-shot decision for a genuine user task. A goal
+        // continuation round already belongs to an existing goal and must never
+        // mint a replacement. Vague/medium-or-low-clarity requests and requests
+        // that defer or gate later work on discussion must stay normal turns.
+        // Never recreate for the same user turn after the goal completed: that
+        // used to reset roundsStarted to 0 and make the round driver run the
+        // finished objective forever.
+        const goalSkipReason = classification?.goal
+          ? (!config.orchestration.enabled ? 'orchestration-disabled'
+            : !goalService ? 'goal-service-unavailable'
+              : existingGoal && existingGoal.phase !== 'complete' ? `existing-goal-${existingGoal.phase}`
+                : key === null ? 'no-current-task-key'
+                  : key.startsWith('goal:') ? 'goal-continuation-round'
+                    : classification.clarity !== 'high' ? `clarity-${classification.clarity}`
+                      : state.goalKey === key ? 'already-created-this-turn'
+                        : undefined)
+          : undefined
+        if (classification?.goal && goalSkipReason !== undefined) {
+          appendRouteLog(config, {
+            event: 'goal-skip', session: sessionId, channel: targetProvider,
+            key: key ?? null, reason: goalSkipReason, objective: classification.goal.slice(0, 200),
+          })
+        }
+        const goalAccepted = config.orchestration.enabled && !!classification?.goal && !!goalService
+          && goalSkipReason === undefined
+        if (goalAccepted) {
           try {
             const created = goalService.create(payload.agent, {
               objective: classification.goal,
               maxGoalRounds: config.orchestration.maxGoalRounds,
             })
+            state.goalKey = key
+            state.goalChannel = targetProvider
             appendRouteLog(config, {
               event: 'goal-created', session: sessionId, channel: targetProvider,
               objective: classification.goal.slice(0, 300),
