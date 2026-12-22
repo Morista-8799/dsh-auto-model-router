@@ -100,10 +100,16 @@ assert.equal(typeof plugin.Config, 'function')
 const goalState = {
   value: undefined,
   createRequests: [],
+  blockRequests: [],
   get: () => goalState.value,
   create: (_agent, req) => {
     goalState.createRequests.push(req)
     goalState.value = { phase: 'active', id: 'goal-1', maxGoalRounds: req.maxGoalRounds ?? 256, objective: req.objective }
+    return goalState.value
+  },
+  block: (_agent, ref, reason) => {
+    goalState.blockRequests.push({ ref, reason })
+    goalState.value = { ...goalState.value, phase: 'blocked', blockedReason: reason }
     return goalState.value
   },
 }
@@ -315,6 +321,76 @@ const secondInput = classifierInputs.at(-1).text
 assert.match(secondInput, /Goal continuation, round 1/)
 assert.match(secondInput, /Rust architecture is already complete/)
 assert.match(secondInput, /Previous round progress report/)
+
+// Safety valve: a goal continuation round whose previous report shows the task
+// is stalled waiting on the user must auto-block the goal so the native round
+// driver stops re-running it. DSH's tool policy needs 3 rounds to block; the
+// plugin does it in round 1. Real case: session-e222d143 (WeChat images gated
+// behind a browser session only the user can access).
+// These extra plugin.apply calls rebind the module-level adapter/preStep seams;
+// save and restore them so the cache assertions below still target the first
+// adapter instance.
+const cacheTestAdapter = adapter
+const cacheTestPreStep = preStep
+const blockedAgent = {
+  id: 'session-goal-blocked',
+  ctx: { on: (n, fn) => { if (n === 'agent/pre-step') preStep = fn }, effect: fn => fn() },
+}
+let onCreatedBlocked
+const ctxBlocked = { ...context, on: (_n, cb) => { onCreatedBlocked = cb } }
+plugin.apply(ctxBlocked, { enabled: true, diagnostics: false })
+onCreatedBlocked({ agent: blockedAgent })
+goalState.value = { phase: 'active', id: 'goal-1', revision: 1, maxGoalRounds: 8, objective: 'fetch images' }
+classifierResponses.push({
+  domain: 'general', difficulty: 3, clarity: 'high', features: [], effort: 'high',
+  goal: null, goal_blocked: true,
+  blocked_reason: 'needs the image URLs copied from the user\'s verified browser page', subtasks: [],
+})
+classifierCalls = classifierResponses.length - 1
+const stalledRound = msg('goal-round-stalled', 'user', 'goal', '<goal_round>Objective: fetch images</goal_round>', {
+  goalId: 'goal-1', revision: 1, round: 2,
+})
+const blockedBefore = goalState.blockRequests.length
+await preStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent: blockedAgent,
+  messages: [original, stalledRound],
+  signal: new AbortController().signal,
+}, next)
+assert.equal(goalState.blockRequests.length, blockedBefore + 1,
+  'a stalled continuation round auto-blocks the goal to stop the driver')
+assert.equal(goalState.blockRequests.at(-1).reason.code, 'waiting-for-user')
+assert.match(goalState.blockRequests.at(-1).reason.message, /verified browser page/)
+assert.equal(goalState.value.phase, 'blocked', 'the goal becomes blocked, not left active')
+
+// A continuation round that still shows concrete progress must NOT be blocked.
+const progressAgent = {
+  id: 'session-goal-progress',
+  ctx: { on: (n, fn) => { if (n === 'agent/pre-step') preStep = fn }, effect: fn => fn() },
+}
+let onCreatedProgress
+const ctxProgress = { ...context, on: (_n, cb) => { onCreatedProgress = cb } }
+plugin.apply(ctxProgress, { enabled: true, diagnostics: false })
+onCreatedProgress({ agent: progressAgent })
+classifierResponses.push({
+  domain: 'coding', difficulty: 3, clarity: 'high', features: [], effort: 'high',
+  goal: null, goal_blocked: false, subtasks: [],
+})
+classifierCalls = classifierResponses.length - 1
+const activeRound = msg('goal-round-active', 'user', 'goal', '<goal_round>Objective: continue</goal_round>', {
+  goalId: 'goal-1', revision: 1, round: 3,
+})
+const blockedBefore2 = goalState.blockRequests.length
+await preStep({
+  modelSelection: { provider: 'auto-router', model: 'tencent-cloud' },
+  agent: progressAgent,
+  messages: [original, activeRound],
+  signal: new AbortController().signal,
+}, next)
+assert.equal(goalState.blockRequests.length, blockedBefore2,
+  'an actionable continuation round is not blocked')
+adapter = cacheTestAdapter
+preStep = cacheTestPreStep
 
 // Adapter consumes the cached result for the exact goal round; no duplicate LLM
 // classifier call. All served models remain strings, never route objects.

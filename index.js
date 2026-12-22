@@ -562,14 +562,14 @@ function resolveModelInChannel(config, provider, spec, availableIds, options = u
 function classifierSystemPrompt() {
   return [
     'Reply with ONE JSON object only. No thinking, no prose, no fences. Output the JSON as your first token.',
-    '{"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1-5,"clarity":"high|medium|low","effort":"low|high|max","features":[],"generative":false,"goal":null,"subtasks":[],"reason":"short"}',
+    '{"domain":"coding|reasoning|writing|general|tool-heavy","difficulty":1-5,"clarity":"high|medium|low","effort":"low|high|max","features":[],"generative":false,"goal":null,"goal_blocked":false,"blocked_reason":"","subtasks":[],"reason":"short"}',
     'difficulty: 1-2 trivial, 3 moderate, 4-5 hard/long-horizon. clarity low = vague pronouns depending on earlier turns.',
     'effort: low trivial/vague, high moderate, max hard architecture/deep reasoning.',
     'generative: true ONLY if this turn asks to CREATE new drawing/code content NOW; false for extracting/downloading/copying/verifying existing assets, saving/writing/moving an already-specified artifact, quoting prior constraints, or referring to previous work.',
     `features (0+ of ${FEATURES.join(', ')}): image=understand an attached image; drawing=CREATE A NEW SVG/UI/chart/icon by writing code NOW (NOT drawing: extracting, downloading, copying, renaming or verifying existing icon/image files — those are cheap file operations even when the files are icons; NOT drawing: saving/writing/moving an already-specified SVG, quoting constraints, or referring to a previous drawing); long-context=large docs; realtime=fast interactive; cheap=bulk/offline.`,
     `subtasks: if the request contains MULTIPLE independent deliverables that would benefit from different models, list each as {"label":"short","domain":"${DOMAINS.join('|')}","features":[],"difficulty":1-5,"prompt":"SELF-CONTAINED instruction for a child agent that has NO access to this conversation"}. Otherwise []. A single task => [].`,
     'goal: ONLY for a concrete, unambiguous LONG-RUNNING / MULTI-STAGE objective that the user explicitly authorizes executing now, where several tasks must be done in DIFFERENT ROUNDS with DIFFERENT capabilities (including sequential dependencies where a later part needs an earlier result). Output a single objective string describing the WHOLE objective with its stages. Otherwise null. A goal takes precedence over subtasks: set "subtasks":[] when goal is set. NEVER emit a goal when clarity is not "high"; for exploratory or vague requests; when the user asks to plan, discuss, confirm, pause, or wait before later work; when later work is explicitly deferred to another time ("not now", "先写成 Schema", "讨论清楚再跑回归"); or when later stages depend on choices the user has not yet made. Those requests get goal=null and are classified as normal single-turn work: a discussion gate or deferral is NOT authorization for autonomous later rounds.',
-    'In a "[Goal continuation, round N]" message, classify ONLY the CURRENT PHASE implied by the previous-round progress report (what was already completed and what should happen NEXT), not by keywords anywhere else in the objective. Other keywords (画一张 SVG / Rust 架构 / 写发布说明 ...) appearing in the full objective are context only and MUST NOT drive the current round domain or features. A goal continuation round already belongs to an existing goal: ALWAYS return goal=null; never propose a new or replacement goal from a continuation round.',
+    'In a "[Goal continuation, round N]" message, classify ONLY the CURRENT PHASE implied by the previous-round progress report (what was already completed and what should happen NEXT), not by keywords anywhere else in the objective. Other keywords (画一张 SVG / Rust 架构 / 写发布说明 ...) appearing in the full objective are context only and MUST NOT drive the current round domain or features. A goal continuation round already belongs to an existing goal: ALWAYS return goal=null; never propose a new or replacement goal from a continuation round. ALSO set goal_blocked=true with a short blocked_reason when the previous-round progress report shows the task is stalled waiting on something only the user can supply or decide: a question handed back to the user, a request for files/links/credentials, a choice between options the user must make, an external page/browser/session the agent cannot access, or an explicit statement that the agent cannot proceed without the user. Set goal_blocked=false when the report shows concrete progress and the next step is actionable by the agent. This stops automatic re-runs of a goal that is already waiting on the user.',
     'Judge ONLY the supplied task text. Do not answer it.',
     'When you emit a goal, ALSO classify ONLY STAGE 1 (what can be done in this very turn). A goal whose stages differ in capability (e.g. "fetch the official icons, then design new ones") must make THIS turn cheap retrieval: stage 2\'s drawing capability belongs to a later goal round, never to this turn\'s features/effort.',
   ].join('\n')
@@ -678,6 +678,8 @@ function parseOutput(text) {
     goal: typeof obj.goal === 'string' && obj.goal.trim().length > 0
       ? obj.goal.slice(0, 2000)
       : null,
+    goalBlocked: obj.goal_blocked === true,
+    blockedReason: typeof obj.blocked_reason === 'string' ? obj.blocked_reason.slice(0, 400) : '',
     subtasks,
     reason: typeof obj.reason === 'string' ? obj.reason.slice(0, 200) : '',
   }
@@ -1738,6 +1740,34 @@ export function apply(ctx, rawConfig) {
         // round can pick a different model. Shared conversation => cache stays.
         const goalService = config.orchestration.useGoal ? ctx.get('goals') : undefined
         const existingGoal = goalService?.get(payload.agent)
+        // Safety valve: in a goal CONTINUATION round the classifier reads the
+        // previous round's progress report and can tell when the task is stalled
+        // waiting on something only the USER can supply or decide (a question
+        // handed back, a needed file/link/credential, a choice between options,
+        // an inaccessible browser/session). DSH's tool policy rejects `blocked`
+        // until 3 consecutive rounds, so the model cannot stop the driver early.
+        // When the classifier flags this, the plugin blocks the goal itself so
+        // the native round driver stops re-running a stalled objective.
+        const isGoalRound = key !== null && key.startsWith('goal:')
+        if (isGoalRound && classification?.goalBlocked && goalService
+            && existingGoal && existingGoal.phase === 'active') {
+          const reason = classification.blockedReason?.trim()
+            || 'waiting on user input or a decision only the user can provide'
+          try {
+            goalService.block(payload.agent,
+              { id: existingGoal.id, revision: existingGoal.revision },
+              { code: 'waiting-for-user', message: reason.slice(0, 400) })
+            appendRouteLog(config, {
+              event: 'goal-blocked', session: sessionId, channel: targetProvider,
+              goalId: existingGoal.id, reason: reason.slice(0, 200),
+            })
+          } catch (error) {
+            appendRouteLog(config, {
+              event: 'goal-block-error', session: sessionId, channel: targetProvider,
+              message: String(error?.message || error).slice(0, 200),
+            })
+          }
+        }
         // Auto-goal is a one-shot decision for a genuine user task. A goal
         // continuation round already belongs to an existing goal and must never
         // mint a replacement. Vague/medium-or-low-clarity requests and requests
